@@ -1,0 +1,7 @@
+.streamlit/secrets.toml
+shortlists.duckdb*
+__pycache__/
+data/
+*.duckdb
+*.duckdb.wal
+*.parquet
