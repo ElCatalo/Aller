@@ -1063,12 +1063,108 @@ _LIB_METRIQUES_F = _ICI / "libelles_metriques.json"
 _LIB_METRIQUES = json.loads(_LIB_METRIQUES_F.read_text(encoding="utf-8")) if _LIB_METRIQUES_F.exists() else {}
 
 
-def detail_pilier(cle: tuple, arch, choix) -> None:
+# ---------------------------------------------------- contexte du pilier positionnement
+# 01/12/2026 (Alex) : le pilier positionnement est surtout une mesure d'equipe. Deux informations
+# separees (contexte_positionnement.py) : la defense de l'equipe (FEU) et l'effet du collectif
+# sur la note (FLECHE). Feux et fleches differents expres : a Bruges, feu vert et fleche vers le bas.
+FEUX_DEFENSE = {"solide": "🟢", "moyenne": "🟠", "fragile": "🔴"}
+_LIB_CTX = [("p_danger", "danger par défenseur éliminé"),
+            ("p_part_def", "part de défenseurs parmi les joueurs éliminés"),
+            ("p_passe", "menace concédée par la passe"), ("p_dribble", "menace concédée sur dribble")]
+
+
+def contexte_positionnement(cle: tuple):
+    """Ligne de contexte du joueur-saison, None si la table ou la ligne manque (base jeunes, peu de coequipiers)."""
+    try:
+        d = requete("""SELECT * FROM fait_contexte_positionnement
+            WHERE playerId=? AND squadId=? AND iterationId=?""", tuple(cle[:3]))
+    except duckdb.Error:
+        return None
+    return None if d.empty else d.iloc[0]
+
+
+def noms_piliers_feu(serie: pd.Series, arch, ctx) -> pd.Series:
+    """noms_piliers, avec le feu de la defense de l'equipe sur le pilier positionnement."""
+    noms = noms_piliers(serie, arch)
+    if ctx is None:
+        return noms
+    feu = FEUX_DEFENSE.get(ctx["defense"], "")
+    return noms.where(serie != "positionnement", noms.map(lambda n: f"{tr(n)} {feu}"))
+
+
+def pilier_sans_feu(choix):
+    if not isinstance(choix, str):
+        return choix
+    for feu in FEUX_DEFENSE.values():
+        choix = choix.replace(feu, "")
+    return choix.strip()
+
+
+def lignes_cliquables(fig: go.Figure, y) -> None:
+    """Barre presque transparente jusqu'a 100 : toute la ligne du pilier devient cliquable. Sans effet
+    d'attenuation des autres barres apres un clic."""
+    y = list(y)
+    fig.add_trace(go.Bar(x=[100] * len(y), y=y, orientation="h", marker_color="rgba(0,0,0,0.03)",
+                         showlegend=False, hovertemplate="%{y}<extra></extra>"))
+    fig.update_layout(barmode="overlay")
+    etat = dict(marker=dict(opacity=1), textfont=dict(color="#333333"))   # valeurs lisibles apres un clic
+    fig.update_traces(selected=etat, unselected=etat)
+
+
+def est_positionnement(choix, arch) -> bool:
+    nom = nom_pilier("positionnement", arch)
+    return pilier_sans_feu(choix) in (nom, tr(nom))
+
+
+def fiche_contexte_positionnement(ctx) -> None:
+    """Fiche du pilier positionnement : defense de l'equipe, effet du collectif, explications."""
+    if ctx is None:
+        st.caption("Contexte de l'équipe indisponible pour ce joueur.")
+        return
+    en = anglais()
+
+    def rang(v) -> str:
+        v = int(v)
+        if not en:
+            return f"{v}re" if v == 1 else f"{v}e"
+        return f"{v}{'th' if 10 <= v % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(v % 10, 'th')}"
+
+    feu = FEUX_DEFENSE.get(ctx["defense"], "")
+    fleche, sens = {"haut": ("⬆️", "la tire vers le haut"), "bas": ("⬇️", "la tire vers le bas")}.get(
+        ctx["sens"], ("➡️", "neutre"))
+    plus = [f"{tr(lib)} ({ctx[c]:.0f})" for c, lib in _LIB_CTX if pd.notna(ctx[c]) and ctx[c] >= 60]
+    moins = [f"{tr(lib)} ({ctx[c]:.0f})" for c, lib in _LIB_CTX if pd.notna(ctx[c]) and ctx[c] <= 40]
+    with st.container(border=True):
+        st.markdown(f"{feu} **{tr('Défense de l’équipe')} : {tr(ctx['defense'])}**")
+        st.caption(f"{tr('Menace concédée')} {rang(ctx['rg_menace'])} · {tr('entrées dans la surface')} "
+                   f"{rang(ctx['rg_surface'])} · {tr('xG concédés')} {rang(ctx['rg_xg'])} "
+                   f"({int(ctx['n_clubs'])} {tr('clubs')}, {int(ctx['matchs'])} {tr('matchs')})")
+        st.markdown(f"{fleche} **{tr('Effet du collectif sur la note de positionnement')} : "
+                    f"{tr(sens)} ({int(round(ctx['effet'])):+d})**")
+        if plus:
+            st.markdown("➕ " + " · ".join(plus))
+        if moins:
+            st.markdown("➖ " + " · ".join(moins))
+        st.markdown("💬 *" + str(ctx["phrase_en"] if en else ctx["phrase_fr"]) + "*")
+        if bool(ctx["peu_donnees"]):
+            st.warning("Peu de données : moins de 10 matchs, à lire avec prudence.", icon="⚠️")
+        st.caption("Feu : ce que l'équipe concède par match, comparé à son championnat (1re = concède le moins). "
+                   "Flèche : note moyenne des coéquipiers comparée à 50, réduite quand il y a peu de matchs. "
+                   "➕ ➖ : centile moyen des CB, FB et SIX du club (100 = bon pour la note).")
+
+
+def detail_pilier(cle: tuple, arch, choix, ctx=None) -> None:
     """Metriques derriere un pilier de la fiche (23/10/2026) : valeur brute de la saison et
     centile = Phi(z), z etant le score normal V10 deja oriente (100 = meilleur)."""
     if not choix:
         st.caption("Clique sur une barre pour voir les métriques du pilier (valeur brute et centile).")
+        if ctx is not None:
+            st.caption("🟢 🟠 🔴 Défense de l'équipe (solide, moyenne, fragile) : clique sur le pilier "
+                       "positionnement pour voir ce que le collectif change à sa note.")
         return
+    choix = pilier_sans_feu(choix)
+    if est_positionnement(choix, arch):
+        fiche_contexte_positionnement(ctx)
     met = requete("""SELECT metrique, pilier, valeur_brute, z, poids_dans_pilier, plus_haut_est_mieux
         FROM fait_metrique WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?""", cle)
     noms = noms_piliers(met["pilier"], arch)
@@ -3750,7 +3846,8 @@ def carte_joueur(j, extra=None) -> None:
         piliers = requete("""SELECT pilier, percentile, poids, progression FROM fait_pilier
             WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?
             ORDER BY poids DESC""", cle)
-        piliers["pilier"] = noms_piliers(piliers["pilier"], arch)
+        ctx_pos = contexte_positionnement(cle) if (piliers["pilier"] == "positionnement").any() else None
+        piliers["pilier"] = noms_piliers_feu(piliers["pilier"], arch, ctx_pos)
         fig = px.bar(piliers, x="percentile", y="pilier", orientation="h",
                      range_x=[0, 100], text="percentile",
                      labels={"percentile": "Percentile du poste", "pilier": ""},
@@ -3762,13 +3859,14 @@ def carte_joueur(j, extra=None) -> None:
                           yaxis=dict(autorange="reversed"),
                           title="Piliers — survol : poids dans le score")
         fig.add_vline(x=50, line_dash="dot", line_color="#999")
+        lignes_cliquables(fig, piliers["pilier"])
         # 23/10/2026 : clic sur une barre -> les metriques du pilier (valeur brute et centile)
         ev = st.plotly_chart(fig, width="stretch", key=f"fig_{cle}", on_select="rerun", selection_mode="points")
         try:
             pts = ev.selection.points if ev else []
         except AttributeError:
             pts = []
-        detail_pilier(cle, arch, pts[0].get("y") if pts else None)
+        detail_pilier(cle, arch, pts[0].get("y") if pts else None, ctx_pos)
 
     with g2:
         st.markdown("**Contexte de match**")
@@ -4666,13 +4764,13 @@ def _couleur_percentile(p) -> str:
     return "#%02X%02X%02X" % tuple(round(x[i] + (y[i] - x[i]) * k) for i in range(3))
 
 
-def _graphe_piliers_compact(cle: tuple, arch: str) -> go.Figure | None:
+def _graphe_piliers_compact(cle: tuple, arch: str, ctx=None) -> go.Figure | None:
     piliers = requete("""SELECT pilier, percentile, poids FROM fait_pilier
         WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?
         ORDER BY poids DESC""", cle)
     if piliers.empty:
         return None
-    noms = noms_piliers(piliers["pilier"], arch)
+    noms = noms_piliers_feu(piliers["pilier"], arch, ctx)
     fig = go.Figure(go.Bar(
         x=piliers["percentile"], y=noms, orientation="h",
         marker_color=[_couleur_percentile(v) for v in piliers["percentile"]],
@@ -4684,6 +4782,8 @@ def _graphe_piliers_compact(cle: tuple, arch: str) -> go.Figure | None:
                       xaxis=dict(range=[0, 108], showgrid=False, title=None, tickvals=[0, 25, 50, 75, 100]),
                       yaxis=dict(autorange="reversed", title=None), showlegend=False,
                       title=dict(text="Piliers · percentile du poste", font=dict(size=13)))
+    if ctx is not None:
+        lignes_cliquables(fig, noms)
     return fig
 
 
@@ -4894,9 +4994,22 @@ def fiche_resume(j, ctx: str, m=None) -> None:
                 elif f_ := _forme_recente(cle[0], arch):
                     st.markdown(f_)
         with mil:
-            if (fig := _graphe_piliers_compact(cle, arch)) is not None:
-                st.plotly_chart(fig, width="stretch", key=f"tri_fig_{ctx}_{cle}",
-                                config={"displayModeBar": False})
+            ctx_pos = contexte_positionnement(cle)
+            if (fig := _graphe_piliers_compact(cle, arch, ctx_pos)) is not None:
+                if ctx_pos is None:
+                    st.plotly_chart(fig, width="stretch", key=f"tri_fig_{ctx}_{cle}",
+                                    config={"displayModeBar": False})
+                else:   # 01/12/2026 : clic sur le pilier positionnement -> sa fiche de contexte
+                    ev_p = st.plotly_chart(fig, width="stretch", key=f"tri_fig_{ctx}_{cle}", on_select="rerun",
+                                           selection_mode="points", config={"displayModeBar": False})
+                    try:
+                        pts_p = ev_p.selection.points if ev_p else []
+                    except AttributeError:
+                        pts_p = []
+                    if pts_p and est_positionnement(pts_p[0].get("y"), arch):
+                        fiche_contexte_positionnement(ctx_pos)
+                    else:
+                        st.caption("🟢 🟠 🔴 Défense de l'équipe : clique sur positionnement pour sa fiche.")
         with d:
             _heatmap_compacte(j, f"{ctx}_{cle[0]}")
 
