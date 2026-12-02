@@ -1059,6 +1059,7 @@ MINUTES_FIABLES = int(PARAMS.get("minutes_fiables", 900))
 # deux « réception profondeur/large » (14/10/2026, Alex). Chez le 9 et le 10, la
 # reception profondeur garde son nom.
 _PILIER_AFFICHE = {("reception_large", None): "réception profondeur/large",
+                   ("positionnement", None): "positionnement défensif",   # 02/12/2026 (Alex)
                    ("reception_profondeur", "WG"): "réception profondeur/large"}
 
 
@@ -1149,7 +1150,7 @@ def fiche_contexte_positionnement(ctx) -> None:
         st.caption(f"{tr('Menace concédée')} {rang(ctx['rg_menace'])} · {tr('entrées dans la surface')} "
                    f"{rang(ctx['rg_surface'])} · {tr('xG concédés')} {rang(ctx['rg_xg'])} "
                    f"({int(ctx['n_clubs'])} {tr('clubs')}, {int(ctx['matchs'])} {tr('matchs')})")
-        st.markdown(f"{fleche} **{tr('Effet du collectif sur la note de positionnement')} : "
+        st.markdown(f"{fleche} **{tr('Effet du collectif sur la note de positionnement défensif')} : "
                     f"{tr(sens)} ({int(round(ctx['effet'])):+d})**")
         if plus:
             st.markdown("➕ " + " · ".join(plus))
@@ -1170,7 +1171,7 @@ def detail_pilier(cle: tuple, arch, choix, ctx=None) -> None:
         st.caption("Clique sur une barre pour voir les métriques du pilier (valeur brute et centile).")
         if ctx is not None:
             st.caption("🟢 🟠 🔴 Défense de l'équipe (solide, moyenne, fragile) : clique sur le pilier "
-                       "positionnement pour voir ce que le collectif change à sa note.")
+                       "positionnement défensif pour voir ce que le collectif change à sa note.")
         return
     choix = pilier_sans_feu(choix)
     if est_positionnement(choix, arch):
@@ -5019,7 +5020,7 @@ def fiche_resume(j, ctx: str, m=None) -> None:
                     if pts_p and est_positionnement(pts_p[0].get("y"), arch):
                         fiche_contexte_positionnement(ctx_pos)
                     else:
-                        st.caption("🟢 🟠 🔴 Défense de l'équipe : clique sur positionnement pour sa fiche.")
+                        st.caption("🟢 🟠 🔴 Défense de l'équipe : clique sur positionnement défensif pour sa fiche.")
         with d:
             _heatmap_compacte(j, f"{ctx}_{cle[0]}")
 
