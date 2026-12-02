@@ -800,8 +800,14 @@ if _bases_vues()["signature"] not in (None, _signature_bases):
 _bases_vues()["signature"] = _signature_bases
 
 
-@st.cache_resource
 def connexion():
+    """02/12/2026 : un curseur par appel (meme base, memes ATTACH). La connexion partagee entre plusieurs actions
+    simultanees renvoyait parfois un resultat vide (TypeError 'NoneType' sur .df())."""
+    return _connexion_base().cursor()
+
+
+@st.cache_resource
+def _connexion_base():
     if not DB.exists():
         st.error(f"Base introuvable : {DB}\n\nLance d'abord : python impect-scouting/db_build.py")
         st.stop()
@@ -825,8 +831,12 @@ def connexion():
 
 
 @st.cache_resource
-def connexion_jeunes():
+def _connexion_jeunes_base():
     return duckdb.connect(str(JEUNES_DB), read_only=True)
+
+
+def connexion_jeunes():
+    return _connexion_jeunes_base().cursor()   # 02/12/2026 : un curseur par appel
 
 
 # Base lue par requete() : la principale, ou celle des jeunes le temps de dessiner
