@@ -5004,6 +5004,7 @@ def fiche_resume(j, ctx: str, m=None) -> None:
                     st.markdown(_ligne_periode(m))
                 elif f_ := _forme_recente(cle[0], arch):
                     st.markdown(f_)
+        legende_feux = False   # 02/12/2026 : legende des feux sous la carte (colonne droite), pas sous les piliers
         with mil:
             ctx_pos = contexte_positionnement(cle)
             if (fig := _graphe_piliers_compact(cle, arch, ctx_pos)) is not None:
@@ -5020,9 +5021,11 @@ def fiche_resume(j, ctx: str, m=None) -> None:
                     if pts_p and est_positionnement(pts_p[0].get("y"), arch):
                         fiche_contexte_positionnement(ctx_pos)
                     else:
-                        st.caption("🟢 🟠 🔴 Défense de l'équipe : clique sur positionnement défensif pour sa fiche.")
+                        legende_feux = True
         with d:
             _heatmap_compacte(j, f"{ctx}_{cle[0]}")
+            if legende_feux:
+                st.caption("🟢 🟠 🔴 Défense de l'équipe : clique sur positionnement défensif pour sa fiche.")
 
 
 def _carte_minimale(m) -> None:
