@@ -948,7 +948,9 @@
 "Avec ballon (SC)": "In possession (SC)",
 "Sans ballon": "Out of possession",
 "Sans ballon : minimum": "Out of possession: minimum",
-"Sans ballon (SC)": "Out of possession (SC)"
+"Sans ballon (SC)": "Out of possession (SC)",
+"Niveau du club estimé : Impect ne note pas les équipes de ce championnat de jeunes. Rating calé sous le pire club de Serie B pour la Primavera 1 (championnats de jeunes allemands et anglais calés sur la Regionalliga et la Premier League 2), puis ajusté selon la différence de buts du club. Ajustement de niveau et traduction JPL à lire avec prudence.": "Estimated club level: Impect does not rate the teams of this youth league. Rating set just below the weakest Serie B club for Primavera 1 (German and English youth leagues set against the Regionalliga and Premier League 2), then adjusted for the club's goal difference. Read the level adjustment and JPL translation with caution.",
+" (estimé)": " (estimated)"
 },
 "f": [
 [

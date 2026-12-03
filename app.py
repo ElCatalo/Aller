@@ -1446,6 +1446,20 @@ if contrat_dispo():
 
 
 @st.cache_data(show_spinner=False)
+def niveau_estime_dispo() -> bool:
+    """03/12/2026 : la base marque-t-elle les ratings de club estimes (championnats de jeunes sans rating Impect) ?"""
+    try:
+        requete("SELECT niveau_club_estime FROM v_joueurs LIMIT 1")
+        return True
+    except duckdb.Error:
+        return False
+
+
+if niveau_estime_dispo():
+    CHAMPS += ", niveau_club_estime AS niveau_estime"
+
+
+@st.cache_data(show_spinner=False)
 def pivot_dispo() -> bool:
     """La base contient-elle le pivot aerien des avant-centres (Pivot_Aerien_Nine, 15/10/2026) ?"""
     try:
@@ -3997,6 +4011,11 @@ def carte_joueur(j, extra=None) -> None:
         + (f"  \n**Score sans l'âge {n_(j.score_sans_age)}** = le Score ci-dessus "
            f"{-j.aj_age:+.1f}, c'est-à-dire sans son ajustement d'âge"
            if SANS_AGE and pd.notna(j.get("score_sans_age")) else ""))
+    if bool(j.get("niveau_estime", False) or False):
+        st.caption(tr("Niveau du club estimé : Impect ne note pas les équipes de ce championnat de jeunes. "
+                      "Rating calé sous le pire club de Serie B pour la Primavera 1 (championnats de jeunes "
+                      "allemands et anglais calés sur la Regionalliga et la Premier League 2), puis ajusté "
+                      "selon la différence de buts du club. Ajustement de niveau et traduction JPL à lire avec prudence."))
 
     bloc_transferroom(j)
     bloc_skillcorner(j)   # 02/12/2026
@@ -4075,7 +4094,8 @@ def carte_joueur(j, extra=None) -> None:
                            "Coef att/def (défense)", "Rating du club",
                            "Rating moyen du championnat"],
             "valeur": [n_(j.coef_adv, "{:.3f}"), n_(j.coef_att, "{:.3f}"),
-                       n_(j.coef_def, "{:.3f}"), n_(j.rating_club, "{:.3f}"),
+                       n_(j.coef_def, "{:.3f}"), n_(j.rating_club, "{:.3f}")
+                       + (tr(" (estimé)") if bool(j.get("niveau_estime", False) or False) else ""),
                        n_(j.rating_ligue, "{:.3f}")]}),
             hide_index=True, width="stretch")
         st.markdown(f"**Points marquants**\n- Pilier le plus fort : **{nom_pilier(str(j.pilier_fort), arch)}**\n"
