@@ -2080,6 +2080,42 @@ if _tr_fichier is not None:
             TR_WHERE.append(f"playerId IN (SELECT playerId FROM read_parquet('{_chemin}') "
                             f"WHERE {' AND '.join(_c)})")
 
+# SkillCorner (02/12/2026) : scores physiques individuels (SkillCorner_API/03_joueurs_plateforme.py), centile dans le
+# championnat (joueurs de champ). Lus dans skillcorner_joueurs.parquet hors base, comme TransferRoom : pas de db_build.
+SCK_WHERE, SCK_PARAMS, SCK_SELECT, SCK_CONFIG, sck_tri = [], [], "", {}, None
+SCK_SCORES = [("global", "Physique global"), ("volume", "Volume"), ("intensite", "Intensité"), ("vitesse", "Vitesse"),
+              ("explosivite", "Explosivité"), ("cod", "Changements de direction"), ("avec", "Avec ballon"),
+              ("sans", "Sans ballon")]
+SCK_FICHIER = next((d / "skillcorner_joueurs.parquet" for d in (_ICI / "data", _ICI)
+                    if (d / "skillcorner_joueurs.parquet").exists()), None)
+if SCK_FICHIER is not None:
+    _sck_chemin = str(SCK_FICHIER).replace("'", "''")
+    # meme joueur, meme saison (format v_joueurs : 26/27 ou 2026) ; plusieurs clubs dans la saison : le meilleur
+    SCK_SELECT = "".join(
+        f", (SELECT round(max(s.s_{k}), 0) FROM read_parquet('{_sck_chemin}') s WHERE s.playerId = v_joueurs.playerId "
+        f"AND s.saison = v_joueurs.saison) AS sc_{k}" for k, _ in SCK_SCORES)
+    SCK_CONFIG = {f"sc_{k}": st.column_config.ProgressColumn(
+        f"{lib} (SC)", min_value=0, max_value=100, format="%.0f",
+        help="Score physique SkillCorner (0-100) : centile dans son championnat, parmi les joueurs de champ avec "
+             "3 matchs et 270 minutes et plus. Détail dans la fiche.") for k, lib in SCK_SCORES}
+    with st.sidebar.container(border=True):
+        st.markdown("**SkillCorner (physique)**")
+        _sck_choix = {"Aucun": None, **{lib: k for k, lib in SCK_SCORES}}
+        sck_tri = _sck_choix[st.selectbox(
+            "Trier par un score SkillCorner", list(_sck_choix),
+            help="Classe les joueurs par ce score physique SkillCorner (centile dans leur championnat), puis par le "
+                 "score habituel. Les joueurs sans données SkillCorner passent en fin de liste.")]
+        if st.toggle("Filtrer sur les scores SkillCorner", value=False,
+                     help="Active les seuils ci-dessous. Seuls restent les joueurs avec données SkillCorner "
+                          "(championnats couverts par l'abonnement)."):
+            _c = ["TRUE"]
+            for _k, _lib in SCK_SCORES:
+                _v = st.slider(f"{_lib} : minimum", 0, 100, 0, step=5, key=f"sck_min_{_k}")
+                if _v:
+                    _c.append(f"s_{_k} >= ?"); SCK_PARAMS.append(_v)
+            SCK_WHERE.append(f"playerId IN (SELECT playerId FROM read_parquet('{_sck_chemin}') "
+                             f"WHERE {' AND '.join(_c)})")
+
 # Memes filtres pour les deux onglets ; seuls le volume (saison / periode) et
 # l'age different : le monitoring garde les joueurs sans date de naissance
 # tant que l'age maximum n'est pas regle.
@@ -2129,6 +2165,7 @@ if PRESSION_FILTRES.get(filtre_pression):
 if PIVOT_FIABILITE.get(fiab_pivot):
     where.append(PIVOT_FIABILITE[fiab_pivot])
 where += TR_WHERE; params += TR_PARAMS
+where += SCK_WHERE; params += SCK_PARAMS
 _exclus = ids_exclus()
 if masquer_exclus and _exclus:
     where.append(f"playerId NOT IN ({','.join('?' * len(_exclus))})"); params += _exclus
@@ -2162,6 +2199,10 @@ if not MONITORING and not VUE_RCSC and not VUE_PRESSION and not VUE_JEUNES:
         _ordre = f"corr_profil DESC, {SC} DESC" if tri_profil == "Correspondance" else f"{SC} DESC, corr_profil DESC"
     if tri_pivot:
         _ordre = f"pivot_score DESC NULLS LAST, {SC} DESC"
+    if SCK_SELECT:   # 02/12/2026 : scores SkillCorner (colonnes + tri)
+        _extra_select += SCK_SELECT
+        if sck_tri:
+            _ordre = f"sc_{sck_tri} DESC NULLS LAST, {SC} DESC"
     # Recherche-type Charleroi : meme joueur-saison, meme pool (cles de v_joueurs).
     _CLE = ("{t}.playerId = v_joueurs.playerId AND {t}.squadId = v_joueurs.squadId AND {t}.iterationId = "
             "v_joueurs.iterationId AND {t}.position = v_joueurs.position AND {t}.archetype = v_joueurs.archetype")
@@ -3606,6 +3647,153 @@ def _eur(v) -> str:
     return f"{v / 1e3:.0f} k€" if abs(v) >= 1e3 else f"{v:.0f} €"
 
 
+# ----------------------------------------------------------------- SkillCorner (02/12/2026)
+_SCK_DOSSIERS = (_ICI / "data", _ICI)
+
+
+@st.cache_data(show_spinner=False)
+def _skillcorner_lu(chemin: str, _mtime: float) -> pd.DataFrame:
+    return pd.read_parquet(chemin)
+
+
+def skillcorner(nom: str) -> pd.DataFrame | None:
+    """data/skillcorner_<nom>.parquet (joueurs, matchs, meta), relu si le fichier change."""
+    for d in _SCK_DOSSIERS:
+        f = d / f"skillcorner_{nom}.parquet"
+        if f.exists():
+            return _skillcorner_lu(str(f), f.stat().st_mtime)
+    return None
+
+
+def _sck_couleur(p) -> str:
+    """Rouge (0) -> ambre (50) -> vert (100), comme _couleur_percentile."""
+    if p is None or pd.isna(p):
+        return "#BBBBBB"
+    p = max(0.0, min(100.0, float(p))) / 100
+    a, b, c = (192, 57, 43), (226, 163, 54), (30, 132, 73)
+    x, y, k = (a, b, p / 0.5) if p < 0.5 else (b, c, (p - 0.5) / 0.5)
+    return "#%02X%02X%02X" % tuple(round(x[i] + (y[i] - x[i]) * k) for i in range(3))
+
+
+def _sck_val(v, dec, unite) -> str:
+    if v is None or pd.isna(v):
+        return "—"
+    t = f"{v:,.{int(dec)}f}".replace(",", " ").replace(".", ",")
+    return f"{t} {unite}".strip() if unite else t
+
+
+def bloc_skillcorner(j) -> None:
+    """Fiche : physique SkillCorner du joueur (scores, avec / sans ballon, toutes les métriques, match par match).
+    Centile = rang dans son championnat parmi les joueurs de champ avec 3 matchs et 270 min et plus (100 = meilleur ;
+    temps d'accélération : plus court = meilleur)."""
+    J, meta = skillcorner("joueurs"), skillcorner("meta")
+    if J is None or meta is None or "playerId" not in j.index or pd.isna(j.playerId):
+        return
+    lj = J[J["playerId"] == int(j.playerId)]
+    if lj.empty:
+        return
+    en = anglais()
+    lj = lj.assign(_meme=(lj["saison"] == j.get("saison"))).sort_values(["_meme", "saison", "minutes"], ascending=False)
+    M = meta[meta["type"] == "metrique"].reset_index(drop=True)
+    SCx = meta[meta["type"] == "score"].set_index("cle")
+    lib = lambda m: (m.en or m.lib) if en else m.lib  # noqa: E731
+    st.markdown("#### 🏃 " + tr("Physique SkillCorner"))
+    choix = list(lj.index)
+    if len(choix) > 1:
+        i = st.selectbox("Saison et championnat SkillCorner", choix, key=f"sck_ed_{int(j.playerId)}",
+                         format_func=lambda k: f"{lj.loc[k, 'saison']} · {lj.loc[k, 'competition']} · {lj.loc[k, 'club']}")
+    else:
+        i = choix[0]
+    r = lj.loc[i]
+    st.caption(f"{r.competition} ({r.pays}) {r.saison} · {r.club} · {int(r.matchs)} {tr('matchs')} · "
+               f"{r.minutes:.0f} min · {tr('poste SkillCorner')} : {tr(r.poste_sc)}. "
+               + tr("Centile dans le championnat : rang parmi tous les joueurs de champ avec 3 matchs et 270 minutes "
+                    "et plus (100 = meilleur)."))
+    if not bool(r.ref):
+        st.warning("Moins de 3 matchs ou 270 minutes : centiles à lire avec prudence.", icon="⚠️")
+
+    # scores (piliers)
+    ordre = ["global", "volume", "intensite", "vitesse", "explosivite", "cod", "avec", "sans"]
+    ordre = [k for k in ordre if k in SCx.index and f"s_{k}" in r.index]
+    noms = [tr(SCx.loc[k, "lib"]) for k in ordre]
+    vals = [r[f"s_{k}"] for k in ordre]
+    fig = go.Figure(go.Bar(x=[0 if pd.isna(v) else v for v in vals], y=noms, orientation="h",
+                           marker_color=[_sck_couleur(v) for v in vals],
+                           text=["—" if pd.isna(v) else f"{v:.0f}" for v in vals], textposition="outside",
+                           hovertext=[", ".join(tr(M.set_index("cle").loc[c, "lib"]) for c in SCx.loc[k, "composantes"].split(",")
+                                                if c in set(M["cle"])) if k != "global" else tr("Moyenne des 5 scores athlétiques")
+                                      for k in ordre], hoverinfo="text"))
+    fig.add_vline(x=50, line_dash="dot", line_color="#888888")
+    fig.update_layout(height=300, margin=dict(l=10, r=30, t=30, b=20), xaxis=dict(range=[0, 108], title=None),
+                      yaxis=dict(autorange="reversed"), title=dict(text=tr("Scores physiques (0-100, 50 = médiane du championnat)"), font=dict(size=13)))
+    c1, c2 = st.columns(2)
+    c1.plotly_chart(fig, width="stretch", key=f"sck_scores_{int(j.playerId)}_{i}")
+
+    # avec / sans ballon : centiles TIP et OTIP cote a cote
+    paires = [("Mètres / min", "mpm_tip", "mpm_otip"), ("Distance > 20 km/h", "tip_hi30", "otip_hi30"),
+              ("Efforts > 20 km/h", "tip_n_hi30", "otip_n_hi30"), ("Sprints > 25 km/h", "tip_n_spr30", "otip_n_spr30"),
+              ("Accél. explosives", "tip_expl30", "otip_expl30")]
+    Mi = M.set_index("cle")
+    fig2 = go.Figure()
+    for nom_c, idx, coul in ((tr("Équipe avec ballon (TIP)"), 1, "#111111"), (tr("Équipe sans ballon (OTIP)"), 2, "#9F8F47")):
+        ys = [r.get(f"p_{p[idx]}") for p in paires]
+        txt = [_sck_val(r.get(f"v_{p[idx]}"), Mi.loc[p[idx], "dec"], Mi.loc[p[idx], "unite"]) for p in paires]
+        fig2.add_trace(go.Bar(name=nom_c, x=[tr(p[0]) for p in paires], y=[0 if pd.isna(v) else v for v in ys],
+                              marker_color=coul, text=txt, textposition="outside", textfont=dict(size=10)))
+    fig2.add_hline(y=50, line_dash="dot", line_color="#888888")
+    fig2.update_layout(barmode="group", height=300, margin=dict(l=10, r=10, t=30, b=20), yaxis=dict(range=[0, 112], title=tr("centile")),
+                       legend=dict(orientation="h", y=1.12, x=0, font=dict(size=11)),
+                       title=dict(text=tr("Avec et sans ballon, par 30 min de possession"), font=dict(size=13)))
+    c2.plotly_chart(fig2, width="stretch", key=f"sck_tip_{int(j.playerId)}_{i}")
+    st.caption(tr("Avec ballon (TIP) / sans ballon (OTIP) : minutes où son équipe a / n'a pas le ballon (pas le joueur "
+                  "lui-même), ballon en jeu seulement. Barres = centile, étiquette = valeur par 30 min de TIP ou d'OTIP."))
+
+    # toutes les metriques
+    with st.expander(tr("Toutes les métriques physiques SkillCorner (valeur saison et centile)")):
+        vue = pd.DataFrame({
+            "famille": [tr(f) for f in M["famille"]],
+            "métrique": [lib(m) for m in M.itertuples()],
+            "valeur": [_sck_val(r.get(f"v_{k}"), d, u) for k, d, u in zip(M["cle"], M["dec"], M["unite"])],
+            "centile": [None if pd.isna(r.get(f"p_{k}")) else round(r.get(f"p_{k}")) for k in M["cle"]],
+            "SkillCorner": M["en"].to_numpy()})
+        st.dataframe(vue, hide_index=True, width="stretch", height=560, column_config={
+            "centile": st.column_config.ProgressColumn("centile", min_value=0, max_value=100, format="%d")})
+        st.caption(tr("Valeurs par 90 min sur ses matchs de 60 min et plus (sinon tous ses matchs) ; vitesses et temps : "
+                      "moyenne des matchs. Seuils SkillCorner : course 15-20 km/h, HSR 20-25 km/h, sprint > 25 km/h "
+                      "(différents de SportsDynamics, 21 et 24 km/h). 2e mi-temps vs 1re : variation de la distance par minute."))
+
+    # match par match
+    Mm = skillcorner("matchs")
+    if Mm is not None:
+        mm = Mm[(Mm["playerId"] == int(j.playerId)) & (Mm["edition_id"] == r.edition_id)].sort_values("date")
+        if len(mm):
+            with st.expander(tr("Match par match (SkillCorner)")):
+                fig3 = go.Figure()
+                fig3.add_trace(go.Scatter(x=mm["date"], y=mm["hi90"], mode="lines+markers", name=tr("Distance > 20 km/h / 90"),
+                                          line=dict(color="#111111"), marker=dict(size=(mm["minutes"].clip(10, 95) / 8))))
+                fig3.add_trace(go.Scatter(x=mm["date"], y=mm["psv99"], mode="lines+markers", name="PSV-99 (km/h)",
+                                          yaxis="y2", line=dict(color="#9F8F47", dash="dot")))
+                fig3.update_layout(height=280, margin=dict(l=10, r=10, t=20, b=20),
+                                   yaxis=dict(title="m / 90"), yaxis2=dict(title="km/h", overlaying="y", side="right"),
+                                   legend=dict(orientation="h", y=1.15, x=0))
+                st.plotly_chart(fig3, width="stretch", key=f"sck_mm_{int(j.playerId)}_{i}")
+                cols = ["date", "adversaire", "minutes", "dist90", "hi90", "n_hi90", "n_spr90", "psv99", "mpm_tip",
+                        "mpm_otip", "tip_hi30", "otip_hi30"]
+                st.dataframe(mm[cols].round(1), hide_index=True, width="stretch", column_config={
+                    "minutes": st.column_config.NumberColumn("min", format="%.0f"),
+                    "dist90": st.column_config.NumberColumn("Distance / 90", format="%.0f"),
+                    "hi90": st.column_config.NumberColumn("> 20 km/h / 90", format="%.0f"),
+                    "n_hi90": st.column_config.NumberColumn("Efforts > 20 / 90", format="%.1f"),
+                    "n_spr90": st.column_config.NumberColumn("Sprints / 90", format="%.1f"),
+                    "psv99": st.column_config.NumberColumn("PSV-99", format="%.1f"),
+                    "mpm_tip": st.column_config.NumberColumn("m/min avec ballon", format="%.0f"),
+                    "mpm_otip": st.column_config.NumberColumn("m/min sans ballon", format="%.0f"),
+                    "tip_hi30": st.column_config.NumberColumn("> 20 km/h / 30 TIP", format="%.0f"),
+                    "otip_hi30": st.column_config.NumberColumn("> 20 km/h / 30 OTIP", format="%.0f")})
+                st.caption(tr("Un match isolé est bruité (entrée en jeu : valeurs par 90 gonflées) : lire la tendance. "
+                              "Taille des points = minutes jouées."))
+
+
 def bloc_transferroom(j) -> None:
     fiche = transferroom("fiche")
     if fiche is None:
@@ -3811,6 +3999,7 @@ def carte_joueur(j, extra=None) -> None:
            if SANS_AGE and pd.notna(j.get("score_sans_age")) else ""))
 
     bloc_transferroom(j)
+    bloc_skillcorner(j)   # 02/12/2026
     bloc_feux(j.playerId, f"fiche_{cle}")
 
     b1, b2, b3, b4 = st.columns([1, 1, 1, 2])
@@ -5563,17 +5752,20 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
             res["fiab_cpa"] = ("Centre " + _f("cpa_centreur_fiabilite_classe") + " · Récep. " + _rec
                                + " · CF " + _f("cpa_cfd_fiabilite_classe"))
             _colonnes_cpa = ["cpa_centreur_score", "cpa_receveur_score", "cpa_cfd_score", "fiab_cpa"]
+        _colonnes_sck = [c for c in (f"sc_{k}" for k, _ in SCK_SCORES) if c in res]   # 02/12/2026
+        if sck_tri:
+            st.caption(f"Tri par score SkillCorner : {dict(SCK_SCORES)[sck_tri]}.")
         event = st.dataframe(
             res, hide_index=True, width="stretch", height=430, key=f"tableau_{page}",
             on_select="rerun", selection_mode="single-row",
             column_order=["nom"] + _col_alerte + ["age", "club", "competition", "pays", "niveau", "saison",
                           "score"] + _colonnes_pivot + (["role_milieu"] if archetype in ("SIX", "EIGHT") else [])
                          + _colonnes_profil + [("score_v8" if SC == "qualite_actuelle" else "qualite"),
-                          "contrat_fin", "minutes"] + _col_prudence + _colonnes_cpa + ["pied_fort", "performance",
+                          "contrat_fin", "minutes"] + _col_prudence + _colonnes_cpa + _colonnes_sck + ["pied_fort", "performance",
                           "aj_niveau",
                           "aj_age", "aj_traduction", "progression", "gros_matchs", "coef_adv",
                           "rang_mondial"],
-            column_config={
+            column_config={**SCK_CONFIG,
                 "contrat_fin": st.column_config.DateColumn(
                     "Fin contrat", format="MM/YYYY",
                     help="Fin de contrat selon Impect. Vide = non renseignée."),
