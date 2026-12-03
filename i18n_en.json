@@ -950,7 +950,23 @@
 "Sans ballon : minimum": "Out of possession: minimum",
 "Sans ballon (SC)": "Out of possession (SC)",
 "Niveau du club estimé : Impect ne note pas les équipes de ce championnat de jeunes. Rating calé sous le pire club de Serie B pour la Primavera 1 (championnats de jeunes allemands et anglais calés sur la Regionalliga et la Premier League 2), puis ajusté selon la différence de buts du club. Ajustement de niveau et traduction JPL à lire avec prudence.": "Estimated club level: Impect does not rate the teams of this youth league. Rating set just below the weakest Serie B club for Primavera 1 (German and English youth leagues set against the Regionalliga and Premier League 2), then adjusted for the club's goal difference. Read the level adjustment and JPL translation with caution.",
-" (estimé)": " (estimated)"
+" (estimé)": " (estimated)",
+"Affichage": "Display",
+"🃏 Un par un": "🃏 One by one",
+"📋 En liste": "📋 As a list",
+"Un par un : fiche résumé et boutons (par défaut). En liste : les joueurs qui restent à trier en tableau, mêmes colonnes que l'onglet Listes, pour en classer plusieurs d'un coup.": "One by one: summary card and buttons (default). As a list: the players still to sort in a table, same columns as the Lists tab, to sort several at once.",
+"Joueurs affichés": "Players shown",
+"Cocher toutes les lignes affichées": "Tick all rows shown",
+"Cocher pour envoyer dans une liste ou voir la fiche résumé.": "Tick to send to a list or see the summary card.",
+"Envoyer la sélection vers": "Send the selection to",
+"↩ Annuler l'envoi groupé": "↩ Undo the group send",
+"Remet à trier les joueurs du dernier envoi groupé.": "Puts the players of the last group send back to sort.",
+"Coche des lignes (✓) pour les envoyer d'un coup dans une liste ; une seule ligne pour voir sa fiche résumé. Feux : clique une case 🟢🟠🔴 pour la remplir.": "Tick rows (✓) to send them to a list at once; a single row to see its summary card. Lights: click a 🟢🟠🔴 cell to fill it.",
+"**📋 Tri & listes**": "**📋 Sort & lists**",
+"Pas encore dans une liste.": "Not in a list yet.",
+"Liste": "List",
+"Envoyer": "Send",
+"Range le joueur dans cette liste du poste choisi (il y est déplacé s'il est déjà classé à ce poste).": "Puts the player in this list of the chosen position (moved there if already listed at this position)."
 },
 "f": [
 [
@@ -1676,6 +1692,30 @@
 [
 "Tri par score SkillCorner : {0}.",
 "Sorted by SkillCorner score: {0}."
+],
+[
+"{0} premiers",
+"First {0}"
+],
+[
+"**{0}** joueur(s) à trier avec les filtres de la barre latérale ; les {1} premiers affichés, dans l'ordre « Classer par ».",
+"**{0}** player(s) to sort with the sidebar filters; the first {1} shown, in the « Sort by » order."
+],
+[
+"Envoyer ({0})",
+"Send ({0})"
+],
+[
+"{0} joueur(s) → {1}",
+"{0} player(s) → {1}"
+],
+[
+"Envoi groupé annulé : {0} joueur(s) remis à trier",
+"Group send undone: {0} player(s) back to sort"
+],
+[
+"Classé : {0}",
+"Listed: {0}"
 ]
 ],
 "r": [

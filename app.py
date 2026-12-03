@@ -4020,6 +4020,7 @@ def carte_joueur(j, extra=None) -> None:
     bloc_transferroom(j)
     bloc_skillcorner(j)   # 02/12/2026
     bloc_feux(j.playerId, f"fiche_{cle}")
+    bloc_envoi_liste(j, cle)   # 03/12/2026
 
     b1, b2, b3, b4 = st.columns([1, 1, 1, 2])
     if b1.button(f"Ajouter à « {shortlist} »", width="stretch", key=f"add_{cle}"):
@@ -4648,6 +4649,34 @@ def bloc_feux(player_id, cle: str, hors_liste: bool = False) -> None:
         st.session_state[cle_w] = v if isinstance(v, str) and v in FEUX else None
         col.segmented_control(entete, list(FEUX), format_func=lambda k: FEUX[k], key=cle_w, help=aide,
                               on_change=_feu_change, args=(pid, crit, cle_w))
+
+
+def bloc_envoi_liste(j, cle) -> None:
+    """03/12/2026 (Alex) : depuis la fiche complete, envoyer le joueur dans une liste de Tri & listes (poste de
+    la fiche par defaut). Deja classe a ce poste : il y est deplace."""
+    if pd.isna(j.playerId):
+        return
+    pid = int(j.playerId)
+    postes = list(ARCHETYPES)
+    arch_def = j.archetype_courant if j.archetype_courant in ARCHETYPES else postes[0]
+    places = dict(sql_listes("SELECT archetype, categorie FROM tri_listes WHERE playerId=?", [pid]))
+    c0, c1, c2, c3 = st.columns([1.3, 1, 1.6, 1], vertical_alignment="bottom")
+    c0.markdown("**📋 Tri & listes**")
+    if places:
+        c0.caption(f"Classé : " + " · ".join(f"{a} {TRI_CATEGORIES.get(c, (c, ''))[1]}" for a, c in places.items()))
+    else:
+        c0.caption("Pas encore dans une liste.")
+    poste = c1.selectbox("Poste", postes, index=postes.index(arch_def), key=f"fl_poste_{cle}",
+                         format_func=lambda a: f"{a} — {tr(ARCHETYPES[a])}")
+    cibles = [c for c in TRI_CATEGORIES if c != places.get(poste)]
+    dest = c2.selectbox("Liste", cibles, key=f"fl_dest_{cle}",
+                        format_func=lambda c: f"{TRI_CATEGORIES[c][1]} {tr(TRI_CATEGORIES[c][0])}")
+    if c3.button("Envoyer", key=f"fl_ok_{cle}", width="stretch", type="primary",
+                 help="Range le joueur dans cette liste du poste choisi (il y est déplacé s'il est déjà classé "
+                      "à ce poste)."):
+        tri_classer(poste, pid, dest, j.nom, j.club)
+        st.session_state["_message_listes"] = f"{j.nom} → {poste} · {tr(TRI_CATEGORIES[dest][0])}"
+        st.rerun()
 
 
 _SCR_COLS = ["cle", "nom_excel", "archetype", "couleur", "tm_id", "origine", "commentaire", "statut",
@@ -5334,9 +5363,13 @@ def _barre_tri(ctx: str, options: dict) -> tuple[str, bool]:
 # ------------------------------------------------------------ les trois vues
 def vue_trier() -> None:
     st.markdown(f"#### Trier · {archetype} — {ARCHETYPES[archetype]}")
+    en_liste = _mode_trier()   # 03/12/2026
     ordre, tous = _barre_tri("trier", _options_tri_saison())
     conts = _choix_continents("trier")
     exclus = tri_ids_classes(archetype, tous)
+    if en_liste:
+        _trier_en_liste(exclus, ordre, conts)
+        return
     saut = _decalage("trier", f"{archetype}|{where}|{params}|{ordre}|{tous}|{conts}|{cle_donnees()}")
     n, res = tri_file_saison(exclus, ordre, 6, saut, conts)
     if res.empty and saut:
@@ -5432,6 +5465,149 @@ def _bloc_screening() -> None:
                 st.rerun()
 
 
+def _colonnes_liste(df: pd.DataFrame, liste: bool = True) -> list[str]:
+    """Ordre des colonnes de l'onglet Listes, repris par Trier en liste (03/12/2026). liste=False : sans les
+    colonnes propres a un joueur deja classe (poste evalue, note, origine, date de classement)."""
+    feux_cols = [f"feu_{c_}" for c_ in TRI_FEUX]
+    cols = ["choisir", "nom", *feux_cols, "age", "club", "competition", "saison", "score", "profil_principal",
+            ("score_v8" if SC == "qualite_actuelle" else "qualite"), "contrat_fin", "minutes", "pied_fort",
+            "performance", "progression", "gros_matchs", "rang_mondial", "pays", "niveau"]
+    if liste:
+        cols += ["evalue", "note", "origine", "classe_le"]
+    return [c_ for c_ in cols if c_ in df]
+
+
+def _config_colonnes_liste() -> dict:
+    """Configuration des colonnes de l'onglet Listes, reprise telle quelle par Trier en liste (03/12/2026)."""
+    return {
+        "choisir": st.column_config.CheckboxColumn(
+            "✓", width=40, help="Cocher pour déplacer, ouvrir la fiche ou noter."),
+        **{f"feu_{c_}": st.column_config.SelectboxColumn(ent, options=list(FEUX.values()),
+                                                         width=48, help=aide)
+           for c_, (ent, aide) in TRI_FEUX.items()},
+        # Largeurs reduites (px) pour voir minutes et pied fort sans defiler.
+        "nom": st.column_config.TextColumn("Nom", width=130),
+        "age": st.column_config.NumberColumn("Âge", width=45),
+        "club": st.column_config.TextColumn("Club", width=95),
+        "competition": st.column_config.TextColumn("Compétition", width=95),
+        "feux_total": st.column_config.NumberColumn(
+            "Σ feux", format="%d", width=80,
+            help="Total des 3 feux : 🔴 = 0, 🟠 = 1, 🟢 = 2 (6 = trois verts). Vide : aucun feu posé. "
+                 "Clique l'en-tête pour trier."),
+        "score": st.column_config.ProgressColumn(COURT, min_value=0, max_value=120, format="%.1f",
+                                                 width=80,
+                                                 help=f"{tr(lecture)} — {tr(LECTURES[lecture]['aide'])}"),
+        # REGLE (Alex, 26/11) : tout jusqu'a « Pied fort » visible SANS defiler sur ~1350 px, quel que soit le poste.
+        # Somme des largeurs ci-dessus jusqu'a pied_fort ≈ 1050 px : ne pas l'augmenter.
+        # 26/11/2026 (Alex) : largeurs fixes jusqu'a « pied fort » pour tout voir en
+        # une image, quel que soit le poste (sinon la largeur suit le contenu).
+        "saison": st.column_config.TextColumn("Saison", width=55),
+        "qualite": st.column_config.NumberColumn("Qualité", format="%.1f", width=60),
+        "score_v8": st.column_config.NumberColumn("Score", format="%.1f", width=60),
+        "contrat_fin": st.column_config.DateColumn("Fin contrat", format="MM/YYYY", width=72),
+        "minutes": st.column_config.NumberColumn("Minutes", format="%d", width=60),
+        "pied_fort": st.column_config.TextColumn("Pied fort", width=68),
+        "profil_principal": st.column_config.TextColumn("Profil RCSC", width=105),
+        "gros_matchs": st.column_config.NumberColumn("Gros matchs"),
+        "progression": st.column_config.NumberColumn("Progression", format="%+.1f"),
+        "rang_mondial": st.column_config.NumberColumn("Rang", format="%d"),
+        "evalue": st.column_config.TextColumn(
+            "Poste évalué", help="Vide : évalué à ce poste. Sinon, le poste où Impect l'évalue "
+                                 "(ses chiffres affichés sont ceux de ce poste)."),
+        "note": st.column_config.TextColumn("Note"),
+        "origine": st.column_config.TextColumn(
+            "Origine", help="Screening : venu du fichier Excel. Plateforme : classé dans l'app."),
+        "classe_le": st.column_config.DatetimeColumn("Classé le", format="DD/MM/YYYY"),
+}
+
+
+# 03/12/2026 (Alex) : Trier en liste. Le mode un par un (« Tinder ») reste celui par defaut ; la liste montre les
+# joueurs qui restent a trier (memes filtres, meme ordre « Classer par ») avec les colonnes de l'onglet Listes,
+# feux compris, et permet un tri groupe.
+TRI_MODES = {"carte": "🃏 Un par un", "liste": "📋 En liste"}
+TRI_LISTE_TAILLES = [50, 100, 200, 500]
+
+
+def _mode_trier() -> bool:
+    """True : Trier en liste ; False (defaut) : un joueur a la fois."""
+    m = st.segmented_control("Affichage", list(TRI_MODES), default="carte", key="tri_mode_trier",
+                             format_func=lambda k: TRI_MODES[k], label_visibility="collapsed",
+                             help="Un par un : fiche résumé et boutons (par défaut). En liste : les joueurs qui "
+                                  "restent à trier en tableau, mêmes colonnes que l'onglet Listes, pour en classer "
+                                  "plusieurs d'un coup.")
+    return m == "liste"
+
+
+def _trier_en_liste(exclus: list[int], ordre: str, conts: list[str]) -> None:
+    arch = archetype
+    version = st.session_state.setdefault("_tri_version", 0)
+    c1, c2 = st.columns([1, 1.4], vertical_alignment="bottom")
+    taille = c1.selectbox("Joueurs affichés", TRI_LISTE_TAILLES, key="tri_liste_taille",
+                          format_func=lambda k: f"{k} premiers")
+    tout = c2.toggle("Cocher toutes les lignes affichées", value=False, key="tri_liste_tout")
+    n, df = tri_file_saison(exclus, ordre, taille, 0, conts)
+    st.caption(f"**{n}** joueur(s) à trier avec les filtres de la barre latérale ; les {len(df)} premiers "
+               "affichés, dans l'ordre « Classer par ».")
+    if df.empty:
+        st.success("Plus aucun joueur à trier avec ces filtres.")
+        return
+    df = df.reset_index(drop=True)
+    df["playerId"] = df["playerId"].astype("int64")
+    f = tri_feux(df["playerId"])
+    df = df.merge(f.astype({"playerId": "int64"}), on="playerId", how="left")
+    feux_cols = [f"feu_{c_}" for c_ in TRI_FEUX]
+    for c_ in feux_cols:
+        df[c_] = df[c_].map(FEUX).astype(object).where(df[c_].map(FEUX).notna(), None)
+    df.insert(0, "choisir", bool(tout))
+    colonnes = _colonnes_liste(df, liste=False)
+    cfg = _config_colonnes_liste()
+    cfg["choisir"] = st.column_config.CheckboxColumn(
+        "✓", width=40, help="Cocher pour envoyer dans une liste ou voir la fiche résumé.")
+    ev = st.data_editor(
+        df, hide_index=True, width="stretch", height=min(560, 38 + 35 * len(df)),
+        key=f"tri_aclasser_{arch}_{version}_{int(bool(tout))}", column_order=colonnes,
+        disabled=[c_ for c_ in df.columns if c_ not in ["choisir", *feux_cols]], column_config=cfg)
+    # Feux changes dans le tableau : enregistres tout de suite (ils suivront le joueur dans sa liste).
+    n_feux = 0
+    for c_ in TRI_FEUX:
+        k_ = f"feu_{c_}"
+        for i in np.flatnonzero((ev[k_].fillna("") != df[k_].fillna("")).to_numpy()):
+            tri_feu_poser(df.iloc[i]["playerId"], c_, FEU_DE_PICTO.get(ev.iloc[i][k_]))
+            n_feux += 1
+    if n_feux:
+        st.rerun()
+    sel = [int(i) for i in np.flatnonzero(ev["choisir"].fillna(False).astype(bool).to_numpy())]
+    a1, a2, a3, a4 = st.columns([2, 1.1, 1.1, 1.3], vertical_alignment="bottom")
+    dest = a1.selectbox("Envoyer la sélection vers", list(TRI_CATEGORIES), key=f"tri_lot_dest_{arch}",
+                        format_func=lambda c_: f"{TRI_CATEGORIES[c_][1]} {tr(TRI_CATEGORIES[c_][0])}")
+    if a2.button(f"Envoyer ({len(sel)})", key=f"tri_lot_ok_{arch}", disabled=not sel, width="stretch",
+                 type="primary", help="Coche une ou plusieurs lignes du tableau."):
+        for i in sel:
+            r = df.iloc[i]
+            tri_classer(arch, r["playerId"], dest, r["nom"], r["club"], memoriser=False)
+        st.session_state["_tri_lot"] = dict(arch=arch, ids=[int(df.iloc[i]["playerId"]) for i in sel])
+        st.session_state["_tri_version"] = version + 1
+        st.session_state["_message_listes"] = f"{len(sel)} joueur(s) → {tr(TRI_CATEGORIES[dest][0])}"
+        st.rerun()
+    lot = st.session_state.get("_tri_lot")
+    lot = lot if lot and lot["arch"] == arch else None
+    if a3.button("↩ Annuler l'envoi groupé", key=f"tri_lot_annuler_{arch}", width="stretch", disabled=not lot,
+                 help="Remet à trier les joueurs du dernier envoi groupé."):
+        for pid in lot["ids"]:
+            tri_classer(arch, pid, None, memoriser=False)
+        st.session_state.pop("_tri_lot", None)
+        st.session_state["_tri_version"] = version + 1
+        st.session_state["_message_listes"] = f"Envoi groupé annulé : {len(lot['ids'])} joueur(s) remis à trier"
+        st.rerun()
+    if a4.button("📄 Ouvrir la fiche", key=f"tri_lot_fiche_{arch}", width="stretch", disabled=len(sel) != 1):
+        _tri_ouvrir(df.iloc[sel[0]])
+    if len(sel) == 1:
+        fiche_resume(df.iloc[sel[0]], "trier_liste")
+    else:
+        st.caption("Coche des lignes (✓) pour les envoyer d'un coup dans une liste ; une seule ligne pour voir sa "
+                   "fiche résumé. Feux : clique une case 🟢🟠🔴 pour la remplir.")
+
+
 def vue_listes() -> None:
     arch = archetype
     st.markdown(f"#### Listes · {arch} — {ARCHETYPES[arch]}")
@@ -5506,57 +5682,12 @@ def vue_listes() -> None:
                 df[c_] = df[c_].map(FEUX).astype(object).where(df[c_].map(FEUX).notna(), None)
             df.insert(0, "choisir", False)
             # Σ feux retire de l'affichage (Alex, 25/11) : il reste dans le filtre et l'export.
-            colonnes = [c_ for c_ in ["choisir", "nom", *feux_cols, "age", "club", "competition", "saison",
-                                      "score", "profil_principal",
-                                      ("score_v8" if SC == "qualite_actuelle" else "qualite"),
-                                      "contrat_fin", "minutes", "pied_fort", "performance", "progression",
-                                      "gros_matchs", "rang_mondial", "pays", "niveau", "evalue", "note", "origine",
-                                      "classe_le"]
-                        if c_ in df]
+            colonnes = _colonnes_liste(df)   # 03/12/2026 : liste commune avec Trier en liste
             ev = st.data_editor(
                 df, hide_index=True, width="stretch", height=min(560, 38 + 35 * len(df)),
                 key=f"tri_liste_{arch}_{code}_{version}", column_order=colonnes,
                 disabled=[c_ for c_ in df.columns if c_ not in ["choisir", *feux_cols]],
-                column_config={
-                    "choisir": st.column_config.CheckboxColumn(
-                        "✓", width=40, help="Cocher pour déplacer, ouvrir la fiche ou noter."),
-                    **{f"feu_{c_}": st.column_config.SelectboxColumn(ent, options=list(FEUX.values()),
-                                                                     width=48, help=aide)
-                       for c_, (ent, aide) in TRI_FEUX.items()},
-                    # Largeurs reduites (px) pour voir minutes et pied fort sans defiler.
-                    "nom": st.column_config.TextColumn("Nom", width=130),
-                    "age": st.column_config.NumberColumn("Âge", width=45),
-                    "club": st.column_config.TextColumn("Club", width=95),
-                    "competition": st.column_config.TextColumn("Compétition", width=95),
-                    "feux_total": st.column_config.NumberColumn(
-                        "Σ feux", format="%d", width=80,
-                        help="Total des 3 feux : 🔴 = 0, 🟠 = 1, 🟢 = 2 (6 = trois verts). Vide : aucun feu posé. "
-                             "Clique l'en-tête pour trier."),
-                    "score": st.column_config.ProgressColumn(COURT, min_value=0, max_value=120, format="%.1f",
-                                                             width=80,
-                                                             help=f"{tr(lecture)} — {tr(LECTURES[lecture]['aide'])}"),
-                    # REGLE (Alex, 26/11) : tout jusqu'a « Pied fort » visible SANS defiler sur ~1350 px, quel que soit le poste.
-                    # Somme des largeurs ci-dessus jusqu'a pied_fort ≈ 1050 px : ne pas l'augmenter.
-                    # 26/11/2026 (Alex) : largeurs fixes jusqu'a « pied fort » pour tout voir en
-                    # une image, quel que soit le poste (sinon la largeur suit le contenu).
-                    "saison": st.column_config.TextColumn("Saison", width=55),
-                    "qualite": st.column_config.NumberColumn("Qualité", format="%.1f", width=60),
-                    "score_v8": st.column_config.NumberColumn("Score", format="%.1f", width=60),
-                    "contrat_fin": st.column_config.DateColumn("Fin contrat", format="MM/YYYY", width=72),
-                    "minutes": st.column_config.NumberColumn("Minutes", format="%d", width=60),
-                    "pied_fort": st.column_config.TextColumn("Pied fort", width=68),
-                    "profil_principal": st.column_config.TextColumn("Profil RCSC", width=105),
-                    "gros_matchs": st.column_config.NumberColumn("Gros matchs"),
-                    "progression": st.column_config.NumberColumn("Progression", format="%+.1f"),
-                    "rang_mondial": st.column_config.NumberColumn("Rang", format="%d"),
-                    "evalue": st.column_config.TextColumn(
-                        "Poste évalué", help="Vide : évalué à ce poste. Sinon, le poste où Impect l'évalue "
-                                             "(ses chiffres affichés sont ceux de ce poste)."),
-                    "note": st.column_config.TextColumn("Note"),
-                    "origine": st.column_config.TextColumn(
-                        "Origine", help="Screening : venu du fichier Excel. Plateforme : classé dans l'app."),
-                    "classe_le": st.column_config.DatetimeColumn("Classé le", format="DD/MM/YYYY"),
-                })
+                column_config=_config_colonnes_liste())
             # Feux changes dans le tableau : enregistres tout de suite, pour tous les comptes.
             n_feux = 0
             for c_ in TRI_FEUX:
