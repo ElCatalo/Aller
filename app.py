@@ -4031,7 +4031,6 @@ def carte_joueur(j, extra=None) -> None:
                       "selon la différence de buts du club. Ajustement de niveau et traduction JPL à lire avec prudence."))
 
     bloc_transferroom(j)
-    bloc_skillcorner(j)   # 02/12/2026
     bloc_feux(j.playerId, f"fiche_{cle}")
     bloc_envoi_liste(j, cle)   # 03/12/2026
 
@@ -4114,6 +4113,9 @@ def carte_joueur(j, extra=None) -> None:
             hide_index=True, width="stretch")
         st.markdown(f"**Points marquants**\n- Pilier le plus fort : **{nom_pilier(str(j.pilier_fort), arch)}**\n"
                     f"- Pilier le plus faible : **{nom_pilier(str(j.pilier_faible), arch)}**")
+
+    # 04/12/2026 (Alex) : fiche physique SkillCorner juste sous les piliers du score
+    bloc_skillcorner(j)
 
     st.markdown("#### Forme et adversaires")
     d = lignes_joueur("fait_joueur_saison", cle, "archetype").iloc[0]
