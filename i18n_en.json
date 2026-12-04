@@ -966,7 +966,10 @@
 "Pas encore dans une liste.": "Not in a list yet.",
 "Liste": "List",
 "Envoyer": "Send",
-"Range le joueur dans cette liste du poste choisi (il y est déplacé s'il est déjà classé à ce poste).": "Puts the player in this list of the chosen position (moved there if already listed at this position)."
+"Range le joueur dans cette liste du poste choisi (il y est déplacé s'il est déjà classé à ce poste).": "Puts the player in this list of the chosen position (moved there if already listed at this position).",
+"npxG hors penalty (par 90 min)": "Non-penalty xG (per 90 min)",
+"xG de la tête (par 90 min)": "Headed xG (per 90 min)",
+"Touches dans la surface adverse (par 90 min)": "Touches in the opponent box (per 90 min)"
 },
 "f": [
 [
