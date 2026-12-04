@@ -3709,6 +3709,38 @@ def _sck_val(v, dec, unite) -> str:
     return f"{t} {unite}".strip() if unite else t
 
 
+def sck_detail_score(r, M, SCx, ordre, noms, choix, lib) -> None:
+    """04/12/2026 : métriques derrière un score SkillCorner cliqué (valeur brute saison, centile, sens)."""
+    if not choix or choix not in noms:
+        st.caption(tr("Clique sur une barre de score pour voir les métriques qui le composent (valeur brute et centile)."))
+        return
+    k = ordre[noms.index(choix)]
+    comp = [c for c in str(SCx.loc[k, "composantes"]).split(",") if c]
+    Mi = M.set_index("cle")
+    if k == "global":
+        vue = pd.DataFrame({
+            "score": [tr(SCx.loc[c, "lib"]) for c in comp if c in SCx.index],
+            "centile": [None if pd.isna(r.get(f"s_{c}")) else round(r.get(f"s_{c}")) for c in comp if c in SCx.index]})
+        st.markdown(f"**{choix}** — " + tr("les 5 scores athlétiques"))
+        st.dataframe(vue, hide_index=True, width="stretch", column_config={
+            "centile": st.column_config.ProgressColumn("centile", min_value=0, max_value=100, format="%d")})
+        st.caption(tr("Score global = centile dans le championnat de la moyenne de ces 5 scores."))
+        return
+    comp = [c for c in comp if c in Mi.index]
+    vue = pd.DataFrame({
+        "métrique": [lib(Mi.loc[[c]].reset_index().iloc[0]) for c in comp],
+        "valeur brute": [_sck_val(r.get(f"v_{c}"), Mi.loc[c, "dec"], Mi.loc[c, "unite"]) for c in comp],
+        "centile": [None if pd.isna(r.get(f"p_{c}")) else round(r.get(f"p_{c}")) for c in comp],
+        "sens": [tr("↓ plus bas = mieux") if Mi.loc[c, "sens"] < 0 else tr("↑ plus haut = mieux") for c in comp],
+        "SkillCorner": [Mi.loc[c, "en"] for c in comp]})
+    st.markdown(f"**{choix}** — " + tr("métriques du score"))
+    st.dataframe(vue, hide_index=True, width="stretch", column_config={
+        "centile": st.column_config.ProgressColumn("centile", min_value=0, max_value=100, format="%d")})
+    st.caption(tr("Score = centile dans le championnat de la moyenne des centiles de ces métriques. Valeur brute : "
+                  "saison, par 90 min (ou par 30 min de possession pour avec / sans ballon) ; vitesses et temps : "
+                  "moyenne des matchs, « top » = moyenne de ses meilleurs matchs."))
+
+
 def bloc_skillcorner(j) -> None:
     """Fiche : physique SkillCorner du joueur (scores, avec / sans ballon, toutes les métriques, match par match).
     Centile = rang dans son championnat parmi les joueurs de champ avec 3 matchs et 270 min et plus (100 = meilleur ;
@@ -3753,8 +3785,10 @@ def bloc_skillcorner(j) -> None:
     fig.add_vline(x=50, line_dash="dot", line_color="#888888")
     fig.update_layout(height=300, margin=dict(l=10, r=30, t=30, b=20), xaxis=dict(range=[0, 108], title=None),
                       yaxis=dict(autorange="reversed"), title=dict(text=tr("Scores physiques (0-100, 50 = médiane du championnat)"), font=dict(size=13)))
+    lignes_cliquables(fig, noms)   # 04/12/2026 : clic sur un score -> ses métriques
     c1, c2 = st.columns(2)
-    c1.plotly_chart(fig, width="stretch", key=f"sck_scores_{int(j.playerId)}_{i}")
+    ev_sck = c1.plotly_chart(fig, width="stretch", key=f"sck_scores_{int(j.playerId)}_{i}",
+                             on_select="rerun", selection_mode="points")
 
     # avec / sans ballon : centiles TIP et OTIP cote a cote
     paires = [("Mètres / min", "mpm_tip", "mpm_otip"), ("Distance > 20 km/h", "tip_hi30", "otip_hi30"),
@@ -3774,6 +3808,13 @@ def bloc_skillcorner(j) -> None:
     c2.plotly_chart(fig2, width="stretch", key=f"sck_tip_{int(j.playerId)}_{i}")
     st.caption(tr("Avec ballon (TIP) / sans ballon (OTIP) : minutes où son équipe a / n'a pas le ballon (pas le joueur "
                   "lui-même), ballon en jeu seulement. Barres = centile, étiquette = valeur par 30 min de TIP ou d'OTIP."))
+
+    # 04/12/2026 (Alex) : détail du score cliqué (valeur brute, centile, sens)
+    try:
+        pts_sck = ev_sck.selection.points if ev_sck else []
+    except AttributeError:
+        pts_sck = []
+    sck_detail_score(r, M, SCx, ordre, noms, pts_sck[0].get("y") if pts_sck else None, lib)
 
     # toutes les metriques
     with st.expander(tr("Toutes les métriques physiques SkillCorner (valeur saison et centile)")):

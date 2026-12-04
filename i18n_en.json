@@ -969,7 +969,13 @@
 "Range le joueur dans cette liste du poste choisi (il y est déplacé s'il est déjà classé à ce poste).": "Puts the player in this list of the chosen position (moved there if already listed at this position).",
 "npxG hors penalty (par 90 min)": "Non-penalty xG (per 90 min)",
 "xG de la tête (par 90 min)": "Headed xG (per 90 min)",
-"Touches dans la surface adverse (par 90 min)": "Touches in the opponent box (per 90 min)"
+"Touches dans la surface adverse (par 90 min)": "Touches in the opponent box (per 90 min)",
+"Clique sur une barre de score pour voir les métriques qui le composent (valeur brute et centile).": "Click a score bar to see the metrics behind it (raw value and percentile).",
+"les 5 scores athlétiques": "the 5 athletic scores",
+"Score global = centile dans le championnat de la moyenne de ces 5 scores.": "Overall score = league percentile of the average of these 5 scores.",
+"métriques du score": "metrics of the score",
+"Score = centile dans le championnat de la moyenne des centiles de ces métriques. Valeur brute : saison, par 90 min (ou par 30 min de possession pour avec / sans ballon) ; vitesses et temps : moyenne des matchs, « top » = moyenne de ses meilleurs matchs.": "Score = league percentile of the average percentile of these metrics. Raw value: season, per 90 min (or per 30 min of possession for in / out of possession); speeds and times: average over matches, “top” = average of his best matches.",
+"score": "score"
 },
 "f": [
 [
