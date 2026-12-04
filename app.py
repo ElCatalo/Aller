@@ -5525,7 +5525,7 @@ def _colonnes_liste(df: pd.DataFrame, liste: bool = True) -> list[str]:
     """Ordre des colonnes de l'onglet Listes, repris par Trier en liste (03/12/2026). liste=False : sans les
     colonnes propres a un joueur deja classe (poste evalue, note, origine, date de classement)."""
     feux_cols = [f"feu_{c_}" for c_ in TRI_FEUX]
-    cols = ["choisir", "nom", *feux_cols, "age", "club", "competition", "saison", "score", "profil_principal",
+    cols = ["choisir", "nom", *feux_cols, "age", "club", "competition", "saison", "score", "percentile", "profil_principal",
             ("score_v8" if SC == "qualite_actuelle" else "qualite"), "contrat_fin", "minutes", "pied_fort",
             "performance", "progression", "gros_matchs", "rang_mondial", "pays", "niveau"]
     if liste:
@@ -5539,31 +5539,37 @@ def _config_colonnes_liste() -> dict:
         "choisir": st.column_config.CheckboxColumn(
             "✓", width=40, help="Cocher pour déplacer, ouvrir la fiche ou noter."),
         **{f"feu_{c_}": st.column_config.SelectboxColumn(ent, options=list(FEUX.values()),
-                                                         width=48, help=aide)
+                                                         width=46, help=aide)
            for c_, (ent, aide) in TRI_FEUX.items()},
         # Largeurs reduites (px) pour voir minutes et pied fort sans defiler.
-        "nom": st.column_config.TextColumn("Nom", width=130),
-        "age": st.column_config.NumberColumn("Âge", width=45),
-        "club": st.column_config.TextColumn("Club", width=95),
-        "competition": st.column_config.TextColumn("Compétition", width=95),
+        "nom": st.column_config.TextColumn("Nom", width=120),
+        "age": st.column_config.NumberColumn("Âge", width=42),
+        "club": st.column_config.TextColumn("Club", width=88),
+        "competition": st.column_config.TextColumn("Compétition", width=88),
         "feux_total": st.column_config.NumberColumn(
             "Σ feux", format="%d", width=80,
             help="Total des 3 feux : 🔴 = 0, 🟠 = 1, 🟢 = 2 (6 = trois verts). Vide : aucun feu posé. "
                  "Clique l'en-tête pour trier."),
         "score": st.column_config.ProgressColumn(COURT, min_value=0, max_value=120, format="%.1f",
-                                                 width=80,
+                                                 width=76,
                                                  help=f"{tr(lecture)} — {tr(LECTURES[lecture]['aide'])}"),
         # REGLE (Alex, 26/11) : tout jusqu'a « Pied fort » visible SANS defiler sur ~1350 px, quel que soit le poste.
         # Somme des largeurs ci-dessus jusqu'a pied_fort ≈ 1050 px : ne pas l'augmenter.
         # 26/11/2026 (Alex) : largeurs fixes jusqu'a « pied fort » pour tout voir en
         # une image, quel que soit le poste (sinon la largeur suit le contenu).
-        "saison": st.column_config.TextColumn("Saison", width=55),
-        "qualite": st.column_config.NumberColumn("Qualité", format="%.1f", width=60),
-        "score_v8": st.column_config.NumberColumn("Score", format="%.1f", width=60),
-        "contrat_fin": st.column_config.DateColumn("Fin contrat", format="MM/YYYY", width=72),
-        "minutes": st.column_config.NumberColumn("Minutes", format="%d", width=60),
-        "pied_fort": st.column_config.TextColumn("Pied fort", width=68),
-        "profil_principal": st.column_config.TextColumn("Profil RCSC", width=105),
+        "saison": st.column_config.TextColumn("Saison", width=52),
+        "qualite": st.column_config.NumberColumn("Qualité", format="%.1f", width=56),
+        "score_v8": st.column_config.NumberColumn("Score", format="%.1f", width=56),
+        "contrat_fin": st.column_config.DateColumn("Fin contrat", format="MM/YYYY", width=68),
+        "minutes": st.column_config.NumberColumn("Minutes", format="%d", width=56),
+        "pied_fort": st.column_config.TextColumn("Pied fort", width=62),
+        # 04/12/2026 (Alex) : percentile du score parmi tous les joueurs du poste ; suit les poids âge / niveau.
+        # Somme jusqu'a « Pied fort » : 40 + 120 + 3 x 46 + 42 + 88 + 88 + 52 + 76 + 64 + 98 + 56 + 68 + 56 + 62 = 1048 px.
+        "percentile": st.column_config.NumberColumn("Percentile", format="%.0f", width=64,
+                                                    help="Percentile du score parmi tous les joueurs du poste (100 = "
+                                                         "meilleur). Recalculé quand on change les poids de l'âge ou "
+                                                         "du niveau du club."),
+        "profil_principal": st.column_config.TextColumn("Profil RCSC", width=98),
         "gros_matchs": st.column_config.NumberColumn("Gros matchs"),
         "progression": st.column_config.NumberColumn("Progression", format="%+.1f"),
         "rang_mondial": st.column_config.NumberColumn("Rang", format="%d"),
