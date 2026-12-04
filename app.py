@@ -1694,11 +1694,22 @@ elif recherche and len(recherche.strip()) >= 2:
             if len(_trouves) > 20:
                 st.caption(f"…et {len(_trouves) - 20} autres : précise le nom.")
 
+# 04/12/2026 (Alex) : championnats exclusivement composes d'equipes de jeunes (releves dans la base le 04/12/2026).
+# MLS Next Pro, Regionalliga, PostNord-ligaen n'y sont pas : equipes reserves melangees a des equipes seniors.
+LIGUES_JEUNES = [
+    "A-Junioren Bundesliga Nord/Nordost", "A-Junioren Bundesliga Süd/Südwest", "A-Junioren Bundesliga West",
+    "B-Junioren Bundesliga Nord/Nordost", "B-Junioren Bundesliga Süd/Südwest", "B-Junioren Bundesliga West",
+    "U17 DFB-Nachwuchsliga", "U19 DFB-Nachwuchsliga", "U18 Premier League", "Premier League 2",
+    "U23 Professional Development League", "Primavera 1", "Primavera 2 - A", "Primavera 2 - B",
+]
 st.sidebar.markdown("**Championnats**")
 exclure_top5 = st.sidebar.checkbox("Exclure les 5 grands championnats", value=False)
 # La MLS seule : MLS Next Pro (reserves) et les USL sont d'autres championnats,
 # ils restent dans la liste.
 exclure_mls = st.sidebar.checkbox("Exclure la MLS", value=False)
+# 04/12/2026 (Alex) : championnats exclusivement composes d'equipes de jeunes (LIGUES_JEUNES)
+exclure_jeunes = st.sidebar.checkbox("Exclure les championnats de jeunes", value=False,
+                                     help="Retire les championnats réservés aux équipes de jeunes (U17 à U23, Primavera, Premier League 2…). MLS Next Pro, Regionalliga et autres championnats seniors avec des équipes réserves restent.")
 pays_dispo = sorted([p for p in comp_df["pays"].dropna().unique()])
 pays = st.sidebar.multiselect("Pays", pays_dispo)
 niveaux = st.sidebar.multiselect("Niveau de division", [1, 2, 3, 4, 5],
@@ -2153,6 +2164,8 @@ if exclure_top5:
                  "WHERE top5_europe AND saison = (SELECT max(saison) FROM v_joueurs WHERE top5_europe))")
 if exclure_mls:
     where.append("competition <> 'Major League Soccer'")
+if exclure_jeunes:
+    where.append(f"competition NOT IN ({','.join('?' * len(LIGUES_JEUNES))})"); params += LIGUES_JEUNES
 if pays:
     where.append(f"pays IN ({','.join('?' * len(pays))})"); params += pays
 if niveaux:
@@ -6306,6 +6319,7 @@ def vue_pression() -> None:
     sans_top5 = g3.checkbox("Sans les 5 grands championnats", key="pr_top5")
     # La MLS seule, comme dans la barre laterale : MLS Next Pro et les USL restent.
     sans_mls = g3.checkbox("Exclure la MLS", key="pr_mls")
+    sans_jeunes = g3.checkbox("Exclure les championnats de jeunes", key="pr_jeunes", help="Retire les championnats réservés aux équipes de jeunes (U17 à U23, Primavera, Premier League 2…). MLS Next Pro, Regionalliga et autres championnats seniors avec des équipes réserves restent.")
     ajuste = g4.toggle("Ajusté au contexte de la JPL", value=True, key="pr_ajuste",
                        help="Chaque valeur est ramenée à ce qu'elle vaudrait en JPL, d'après l'effet mesuré "
                             "du niveau et de la pression du championnat. Décoché : valeurs brutes.")
@@ -6334,6 +6348,8 @@ def vue_pression() -> None:
         v = v[~v["top5_europe"].fillna(False).astype(bool)]
     if sans_mls:
         v = v[v["competition"] != "Major League Soccer"]
+    if sans_jeunes:
+        v = v[~v["competition"].isin(LIGUES_JEUNES)]
     _fin = pd.to_datetime(v["contrat_fin"], errors="coerce")
     if len(plage_p) == 2:
         _d1, _d2 = (pd.Timestamp(x) for x in sorted(plage_p))

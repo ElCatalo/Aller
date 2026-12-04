@@ -2154,5 +2154,7 @@
 "SIX Charleroi + création": "Charleroi SIX + creation",
 "TEN Charleroi": "Charleroi TEN",
 "Le 6 recherché par Charleroi (régulateur / casseur technique, type Boukamir – Khalifi) : Régulateur ou Casseur ≥ 70 de correspondance, progression passe ≥ P60, sécurité balle ≥ P70 ; « + création » ajoute création ≥ P40.": "The 6 Charleroi is looking for (technical holding / destroyer midfielder, Boukamir – Khalifi type): Holding or Destroyer match ≥ 70, pass progression ≥ P60, ball security ≥ P70; \"+ creation\" adds creation ≥ P40.",
-"Le 10 complet et travailleur (type Romsaas) : création, progression passe et pressing ≥ P70, réception entre les lignes ≥ P50.": "The complete, hard-working 10 (Romsaas type): creation, pass progression and pressing ≥ P70, receiving between the lines ≥ P50."
+"Le 10 complet et travailleur (type Romsaas) : création, progression passe et pressing ≥ P70, réception entre les lignes ≥ P50.": "The complete, hard-working 10 (Romsaas type): creation, pass progression and pressing ≥ P70, receiving between the lines ≥ P50.",
+"Exclure les championnats de jeunes": "Exclude youth leagues",
+"Retire les championnats réservés aux équipes de jeunes (U17 à U23, Primavera, Premier League 2…). MLS Next Pro, Regionalliga et autres championnats seniors avec des équipes réserves restent.": "Removes leagues reserved for youth teams (U17 to U23, Primavera, Premier League 2…). MLS Next Pro, Regionalliga and other senior leagues with reserve teams stay."
 }
