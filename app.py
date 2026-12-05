@@ -5533,43 +5533,53 @@ def _colonnes_liste(df: pd.DataFrame, liste: bool = True) -> list[str]:
     return [c_ for c_ in cols if c_ in df]
 
 
-def _config_colonnes_liste() -> dict:
-    """Configuration des colonnes de l'onglet Listes, reprise telle quelle par Trier en liste (03/12/2026)."""
+# Largeurs (px) des colonnes jusqu'a « Pied fort ». SERREES : onglet Scouting saison (05/12/2026), qui ajoute
+# Alerte (48) et ⚠ (30) ; somme 1008 px + case de selection de Streamlit, comme les 1048 px des Listes.
+LARG_LISTE = dict(choisir=40, feu=46, nom=120, age=42, club=88, competition=88, saison=52, score=76, percentile=64,
+                  profil=98, qualite=56, contrat=68, minutes=56, pied=62)
+LARG_SERREES = dict(choisir=40, feu=42, nom=108, age=42, club=80, competition=80, saison=48, score=70, percentile=56,
+                    profil=90, qualite=56, contrat=64, minutes=52, pied=58)
+
+
+def _config_colonnes_liste(serre: bool = False) -> dict:
+    """Configuration des colonnes de l'onglet Listes, reprise telle quelle par Trier en liste (03/12/2026) et par
+    le tableau du Scouting saison (05/12/2026, serre=True : largeurs LARG_SERREES)."""
+    w = LARG_SERREES if serre else LARG_LISTE
     return {
         "choisir": st.column_config.CheckboxColumn(
-            "✓", width=40, help="Cocher pour déplacer, ouvrir la fiche ou noter."),
+            "✓", width=w["choisir"], help="Cocher pour déplacer, ouvrir la fiche ou noter."),
         **{f"feu_{c_}": st.column_config.SelectboxColumn(ent, options=list(FEUX.values()),
-                                                         width=46, help=aide)
+                                                         width=w["feu"], help=aide)
            for c_, (ent, aide) in TRI_FEUX.items()},
         # Largeurs reduites (px) pour voir minutes et pied fort sans defiler.
-        "nom": st.column_config.TextColumn("Nom", width=120),
-        "age": st.column_config.NumberColumn("Âge", width=42),
-        "club": st.column_config.TextColumn("Club", width=88),
-        "competition": st.column_config.TextColumn("Compétition", width=88),
+        "nom": st.column_config.TextColumn("Nom", width=w["nom"]),
+        "age": st.column_config.NumberColumn("Âge", width=w["age"]),
+        "club": st.column_config.TextColumn("Club", width=w["club"]),
+        "competition": st.column_config.TextColumn("Compétition", width=w["competition"]),
         "feux_total": st.column_config.NumberColumn(
             "Σ feux", format="%d", width=80,
             help="Total des 3 feux : 🔴 = 0, 🟠 = 1, 🟢 = 2 (6 = trois verts). Vide : aucun feu posé. "
                  "Clique l'en-tête pour trier."),
         "score": st.column_config.ProgressColumn(COURT, min_value=0, max_value=120, format="%.1f",
-                                                 width=76,
+                                                 width=w["score"],
                                                  help=f"{tr(lecture)} — {tr(LECTURES[lecture]['aide'])}"),
         # REGLE (Alex, 26/11) : tout jusqu'a « Pied fort » visible SANS defiler sur ~1350 px, quel que soit le poste.
         # Somme des largeurs ci-dessus jusqu'a pied_fort ≈ 1050 px : ne pas l'augmenter.
         # 26/11/2026 (Alex) : largeurs fixes jusqu'a « pied fort » pour tout voir en
         # une image, quel que soit le poste (sinon la largeur suit le contenu).
-        "saison": st.column_config.TextColumn("Saison", width=52),
-        "qualite": st.column_config.NumberColumn("Qualité", format="%.1f", width=56),
-        "score_v8": st.column_config.NumberColumn("Score", format="%.1f", width=56),
-        "contrat_fin": st.column_config.DateColumn("Fin contrat", format="MM/YYYY", width=68),
-        "minutes": st.column_config.NumberColumn("Minutes", format="%d", width=56),
-        "pied_fort": st.column_config.TextColumn("Pied fort", width=62),
+        "saison": st.column_config.TextColumn("Saison", width=w["saison"]),
+        "qualite": st.column_config.NumberColumn("Qualité", format="%.1f", width=w["qualite"]),
+        "score_v8": st.column_config.NumberColumn("Score", format="%.1f", width=w["qualite"]),
+        "contrat_fin": st.column_config.DateColumn("Fin contrat", format="MM/YYYY", width=w["contrat"]),
+        "minutes": st.column_config.NumberColumn("Minutes", format="%d", width=w["minutes"]),
+        "pied_fort": st.column_config.TextColumn("Pied fort", width=w["pied"]),
         # 04/12/2026 (Alex) : percentile du score parmi tous les joueurs du poste ; suit les poids âge / niveau.
         # Somme jusqu'a « Pied fort » : 40 + 120 + 3 x 46 + 42 + 88 + 88 + 52 + 76 + 64 + 98 + 56 + 68 + 56 + 62 = 1048 px.
-        "percentile": st.column_config.NumberColumn("Percentile", format="%.0f", width=64,
+        "percentile": st.column_config.NumberColumn("Percentile", format="%.0f", width=w["percentile"],
                                                     help="Percentile du score parmi tous les joueurs du poste (100 = "
                                                          "meilleur). Recalculé quand on change les poids de l'âge ou "
                                                          "du niveau du club."),
-        "profil_principal": st.column_config.TextColumn("Profil RCSC", width=98),
+        "profil_principal": st.column_config.TextColumn("Profil RCSC", width=w["profil"]),
         "gros_matchs": st.column_config.NumberColumn("Gros matchs"),
         "progression": st.column_config.NumberColumn("Progression", format="%+.1f"),
         "rang_mondial": st.column_config.NumberColumn("Rang", format="%d"),
@@ -5938,8 +5948,12 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
         # ❗ Alerte 400 min (onglet Tri & listes -> Alertes) : seulement si un joueur de la page l'est.
         _col_alerte = []
         if (_al := res["playerId"].isin(ids_alerte_400(archetype))).any():
-            res["alerte_400"] = _al.map({True: "❗ 400 min", False: ""})
+            res["alerte_400"] = _al.map({True: "❗", False: ""})   # 05/12 : picto seul (colonne serree)
             _col_alerte = ["alerte_400"]
+        # 05/12/2026 (Alex) : feux du tri affiches comme dans les Listes (lecture seule ; on les pose dans Tri & listes).
+        _feux = tri_feux(res["playerId"]).set_index("playerId")
+        for c_ in TRI_FEUX:
+            res[f"feu_{c_}"] = res["playerId"].astype("int64").map(_feux[f"feu_{c_}"]).map(FEUX)
         premier, dernier = page * PAR_PAGE + 1, page * PAR_PAGE + len(res)
         if profil_id:
             _tri = "correspondance au profil" if tri_profil == "Correspondance" else lecture.lower()
@@ -5968,16 +5982,21 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
         _colonnes_sck = [c for c in (f"sc_{k}" for k, _ in SCK_SCORES) if c in res]   # 02/12/2026
         if sck_tri:
             st.caption(f"Tri par score SkillCorner : {dict(SCK_SCORES)[sck_tri]}.")
+        # 05/12/2026 (Alex) : memes colonnes, meme ordre et memes largeurs que l'onglet Listes (_colonnes_liste),
+        # + Alerte et ⚠ apres le nom ; colonnes propres au poste / au scouting apres « Pied fort ».
+        _ordre = []
+        for c_ in _colonnes_liste(res, liste=False):
+            _ordre += (["nom"] + _col_alerte + _col_prudence if c_ == "nom" else
+                       _colonnes_profil if c_ == "profil_principal" else
+                       ["pied_fort"] + (["role_milieu"] if archetype in ("SIX", "EIGHT") else [])
+                       + _colonnes_pivot + _colonnes_cpa + _colonnes_sck if c_ == "pied_fort" else [c_])
+        _ordre += ["aj_niveau", "aj_age", "aj_traduction", "coef_adv"]
+        _cfg_liste = {k: v for k, v in _config_colonnes_liste(serre=True).items()
+                      if k not in ("gros_matchs", "progression")}   # aides du scouting gardees pour ces deux-la
         event = st.dataframe(
             res, hide_index=True, width="stretch", height=430, key=f"tableau_{page}",
             on_select="rerun", selection_mode="single-row",
-            column_order=["nom"] + _col_alerte + ["age", "club", "competition", "pays", "niveau", "saison",
-                          "score"] + _colonnes_pivot + (["role_milieu"] if archetype in ("SIX", "EIGHT") else [])
-                         + _colonnes_profil + [("score_v8" if SC == "qualite_actuelle" else "qualite"),
-                          "contrat_fin", "minutes"] + _col_prudence + _colonnes_cpa + _colonnes_sck + ["pied_fort", "performance",
-                          "aj_niveau",
-                          "aj_age", "aj_traduction", "progression", "gros_matchs", "coef_adv",
-                          "rang_mondial"],
+            column_order=_ordre,
             column_config={**SCK_CONFIG,
                 "contrat_fin": st.column_config.DateColumn(
                     "Fin contrat", format="MM/YYYY",
@@ -6006,12 +6025,12 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
                 "pivot_fiabilite_classe": st.column_config.TextColumn(
                     "Fiabilité pivot", help="Bonne, moyenne ou faible selon le nombre de ballons disputés."),
                 "alerte_400": st.column_config.TextColumn(
-                    "Alerte", width="small",
+                    "Alerte", width=48,
                     help="❗ Alerte d'entrée : joueur pas encore trié dont le total de minutes de la saison à ce "
                          "poste a franchi 400 minutes au cours des 30 derniers jours. Aucune autre "
                          "alerte (progression…) n'est signalée ici."),
                 "prudence": st.column_config.TextColumn(
-                    "⚠", width="small",
+                    "⚠", width=30,
                     help=f"Moins de {MINUTES_FIABLES} minutes à ce poste : profil RCSC et jeu sous "
                          "pression calculés sur un échantillon réduit, à prendre avec précaution."),
                 "score": st.column_config.ProgressColumn(lecture, min_value=0, max_value=120, format="%.1f",
@@ -6036,11 +6055,12 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
                     "Profil RCSC", help="Profil du poste dont la correspondance est la plus haute. "
                                         "Détail dans la fiche."),
                 "corr_profil": st.column_config.ProgressColumn(
-                    "Correspondance", min_value=0, max_value=100, format="%.0f",
+                    "Correspondance", min_value=0, max_value=100, format="%.0f", width=LARG_SERREES["profil"],
                     help="Ressemblance au profil (0-100) : un style, pas un niveau."),
                 "gros_matchs": st.column_config.NumberColumn("Gros matchs", help="Écart de niveau entre ses matchs contre le top du championnat et ses autres matchs, en percentile du poste : 75+ = élève son niveau contre les gros, 25- = baisse. Détail dans la fiche."),
                 "progression": st.column_config.NumberColumn("Progression", help="Évolution réelle estimée (points de niveau) entre ses ~10 derniers matchs et le reste de la saison, hasard retiré : au-delà de ±3 = changement notable. Courbe dans la fiche."),
                 "coef_adv": st.column_config.NumberColumn("Coef adv.", help="Coefficient adversaire moyen : >1 = calendrier plus dur que son club"),
+                **_cfg_liste,   # 05/12/2026 : largeurs et libelles des Listes (resserres) l'emportent
             })
         if _col_prudence:
             st.caption(f"⚠ = moins de {MINUTES_FIABLES} minutes à ce poste ({int(_reduits.sum())} joueur"
