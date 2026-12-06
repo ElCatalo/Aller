@@ -889,6 +889,130 @@ def poids_courants() -> tuple[float, float]:
             st.session_state.get("poids_niveau", 100) / 100)
 
 
+# ------------------------------------------------ piliers ajustes au niveau du club
+# (06/12/2026, Alex) Les percentiles de piliers sont calcules sur un pool mondial, sans tenir compte du niveau :
+# a score egal, un joueur de petit championnat affichait davantage de piliers a 90 qu'un joueur de gros club.
+# Etude_Piliers_Niveau/ (13 638 transferts) mesure, pilier par pilier, ce que vaut un percentile selon le rating
+# effectif du club d'origine, a club d'arrivee egal (COEFS_PILIERS_NIVEAU, points de percentile par point de
+# rating). Le sens depend du pilier : les piliers de volume et de progression sont gonfles en petit championnat,
+# la securite balle ou la reception dans la surface le sont dans les gros clubs. Positionnement, arrets et centre
+# ne suivent pas le joueur d'un club a l'autre : pas de coefficient, percentile inchange.
+#
+# Calcul : valeur = percentile + k x coef x rating effectif, puis RE-PERCENTILE dans (archetype, pilier) par
+# correspondance de quantiles : le rang de la valeur parmi toutes les valeurs du pool est ramene au percentile
+# stocke de meme rang. La distribution des percentiles est donc inchangee (toujours 0-100, autant de 90 qu'avant),
+# seul l'ordre bouge ; le point d'ancrage (haut, JPL ou Charleroi) n'a aucun effet. k = poids du niveau du club de
+# la barre laterale : 0 % = piliers bruts, 100 % = coefficients mesures.
+# Affichage seulement : le Score n'est pas recalcule a partir de ces piliers (le niveau compterait deux fois).
+# Les metriques d'un pilier restent brutes (detail_pilier), le physique n'est pas ajuste.
+# --- COEFS_PILIERS_NIVEAU : genere par Etude_Piliers_Niveau/04_exporter_coefficients.py, ne pas editer a la main ---
+COEFS_PILIERS_NIVEAU = {
+    'CB': {'aerien_defensif': 34.0, 'aerien_offensif': 21.0, 'dernier_tiers': 1.5, 'pressing': -36.6, 'progression_dribble': 6.1, 'progression_passe': 11.5, 'recuperation': 32.4, 'securite_balle': -18.4},
+    'EIGHT': {'aerien_defensif': 10.5, 'aerien_offensif': 14.7, 'creation': 8.6, 'finition': -5.5, 'interventions': 40.2, 'pressing': 10.0, 'progression_dribble': 21.5, 'progression_passe': 34.0, 'reception_box': -21.2, 'reception_btl': 33.0, 'securite_balle': -5.3},
+    'FB': {'aerien_defensif': 10.6, 'aerien_offensif': 15.1, 'creation': 1.3, 'finition': -11.7, 'interventions': 21.0, 'pressing': -4.0, 'progression_dribble': 7.3, 'progression_passe': 31.0, 'reception_box': -4.3, 'reception_large': -5.5, 'securite_balle': -5.8},
+    'GK': {'construction': 19.6, 'jeu_aerien': 17.7, 'relance_longue': 53.4, 'securite_balle': -54.9, 'sorties_profondeur': -4.9},
+    'NINE': {'aerien_defensif': 28.5, 'aerien_offensif': 23.1, 'creation': -3.4, 'finition': -21.7, 'interventions': -7.3, 'pressing': -26.8, 'progression_dribble': 8.7, 'progression_passe': 56.4, 'reception_box': -60.0, 'reception_btl': 60.0, 'reception_profondeur': -53.8},
+    'SIX': {'aerien_defensif': 10.5, 'aerien_offensif': 14.7, 'creation': 8.6, 'finition': -5.5, 'interventions': 40.2, 'pressing': 9.7, 'progression_dribble': 21.5, 'progression_passe': 34.0, 'reception_box': -22.4, 'reception_btl': 33.0, 'securite_balle': -5.3},
+    'TEN': {'aerien_defensif': 13.6, 'aerien_offensif': 3.1, 'creation': 27.4, 'finition': -26.5, 'interventions': -18.7, 'pressing': -11.0, 'progression_dribble': 23.9, 'progression_passe': 56.9, 'reception_box': -24.1, 'reception_btl': 42.8, 'reception_profondeur': -41.6, 'securite_balle': 3.6},
+    'WG': {'aerien_defensif': -12.0, 'aerien_offensif': -4.6, 'creation': 4.0, 'finition': 8.6, 'interventions': 8.6, 'pressing': -8.9, 'progression_dribble': 32.7, 'progression_passe': 37.8, 'reception_box': -27.4, 'reception_btl': 60.0, 'reception_profondeur': 31.8, 'securite_balle': 15.0},
+}
+# --- fin COEFS_PILIERS_NIVEAU ---
+_GRILLE_Q = np.linspace(0.0, 1.0, 501)
+
+
+def _coef_pilier(archetype, pilier) -> float:
+    return float(COEFS_PILIERS_NIVEAU.get(str(archetype), {}).get(str(pilier), 0.0))
+
+
+def _base_courante() -> str:
+    return "jeunes" if globals().get("BASE_JEUNES") and JEUNES_DB is not None else "principale"
+
+
+@st.cache_data(show_spinner=False)
+def _quantiles_piliers(kn: float, base: str) -> dict:
+    """{(archetype, pilier): (quantiles de la valeur decalee, quantiles du percentile stocke)} sur tout le pool."""
+    valeurs = ", ".join(f"('{a}', '{p}', {c!r})" for a, d in COEFS_PILIERS_NIVEAU.items() for p, c in d.items() if c)
+    if not valeurs:
+        return {}
+    grille = "[" + ", ".join(f"{x:.4f}" for x in _GRILLE_Q) + "]"
+    sql = f"""SELECT f.archetype, f.pilier,
+            quantile_cont(f.percentile + {kn!r} * cf.coef * s.club_rating_transformed, {grille}) AS qv,
+            quantile_cont(f.percentile, {grille}) AS qp
+        FROM fait_pilier f
+        JOIN fait_joueur_saison s USING (playerId, squadId, iterationId, position, archetype)
+        JOIN (VALUES {valeurs}) AS cf(archetype, pilier, coef) USING (archetype, pilier)
+        WHERE f.percentile IS NOT NULL AND s.club_rating_transformed IS NOT NULL
+        GROUP BY ALL"""
+    try:
+        df = _requete(sql, (), base)
+    except Exception:          # base sans ces colonnes (base jeunes ancienne...) : piliers bruts
+        return {}
+    return {(r.archetype, r.pilier): (np.asarray(r.qv, dtype=float), np.asarray(r.qp, dtype=float))
+            for r in df.itertuples()}
+
+
+@st.cache_data(show_spinner=False)
+def _eff_de(cles: tuple, base: str) -> dict:
+    """Rating effectif (club_rating_transformed) de chaque cle (playerId, squadId, iterationId, position, archetype)."""
+    if not cles:
+        return {}
+    ou = " OR ".join(["(playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?)"] * len(cles))
+    try:
+        df = _requete(f"""SELECT playerId, squadId, iterationId, position, archetype, club_rating_transformed AS eff
+            FROM fait_joueur_saison WHERE {ou}""", tuple(v for c in cles for v in c), base)
+    except Exception:
+        return {}
+    return {(int(r.playerId), int(r.squadId), int(r.iterationId), str(r.position), str(r.archetype)): float(r.eff)
+            for r in df.itertuples() if pd.notna(r.eff)}
+
+
+def _cle_norm(c) -> tuple:
+    return (int(c[0]), int(c[1]), int(c[2]), str(c[3]), str(c[4]))
+
+
+def k_piliers() -> float:
+    """Poids applique aux piliers : celui du niveau du club (barre laterale)."""
+    return poids_courants()[1]
+
+
+def ajuster_piliers(df: pd.DataFrame, cles) -> pd.DataFrame:
+    """Copie de df (colonnes pilier, percentile) ou percentile est ajuste au niveau du club, et percentile_brut garde
+    la valeur d'origine. cles : une cle (meme joueur pour toutes les lignes) ou une serie de cles, ligne a ligne."""
+    out = df.copy()
+    out["percentile_brut"] = out["percentile"]
+    kn = k_piliers()
+    if out.empty or kn == 0 or not COEFS_PILIERS_NIVEAU:
+        return out
+    lignes = [cles] * len(out) if isinstance(cles, tuple) else list(cles)
+    lignes = [_cle_norm(c) for c in lignes]
+    base = _base_courante()
+    eff = _eff_de(tuple(sorted(set(lignes))), base)
+    q = _quantiles_piliers(float(kn), base)
+    ajuste = []
+    for c, pil, x in zip(lignes, out["pilier"], out["percentile"]):
+        coef, e, qq = _coef_pilier(c[4], pil), eff.get(c), q.get((c[4], pil))
+        if not coef or e is None or qq is None or pd.isna(x):
+            ajuste.append(x)
+            continue
+        qv, qp = qq
+        rang = np.interp(float(x) + kn * coef * e, qv, _GRILLE_Q)
+        ajuste.append(round(float(np.interp(rang, _GRILLE_Q, qp)), 1))
+    out["percentile"] = ajuste
+    return out
+
+
+def condition_pilier_ajuste(arch, pilier: str, seuil: float) -> tuple[str, float]:
+    """Condition SQL (alias rq, joueur v_joueurs) « percentile ajuste du pilier >= seuil » et sa valeur."""
+    kn, coef = k_piliers(), _coef_pilier(arch, pilier)
+    qq = _quantiles_piliers(float(kn), _base_courante()).get((str(arch), pilier)) if kn and coef else None
+    if qq is None:
+        return "rq.percentile >= ?", seuil
+    qv, qp = qq
+    # percentile ajuste >= seuil  <=>  rang >= rang du seuil  <=>  valeur decalee >= quantile de meme rang
+    borne = float(np.interp(np.interp(float(seuil), qp, _GRILLE_Q), _GRILLE_Q, qv))
+    return f"rq.percentile + {kn * coef!r} * v_joueurs.club_rating_transformed >= ?", borne
+
+
 @st.cache_data(show_spinner=False)
 def _colonnes(table: str) -> frozenset:
     return frozenset(r[0] for r in connexion().execute(f"DESCRIBE {table}").fetchall())
@@ -2241,9 +2365,11 @@ if not MONITORING and not VUE_RCSC and not VUE_PRESSION and not VUE_JEUNES:
                            "AND rp.profil_id = ? AND rp.correspondance >= ?)")
                 params += [_n.split(":", 1)[1], _seuil]
             else:
+                # 06/12/2026 : seuil sur le percentile ajuste au niveau du club, comme la fiche
+                _cond, _borne = condition_pilier_ajuste(archetype, _n, _seuil)
                 _ou.append(f"EXISTS (SELECT 1 FROM fait_pilier rq WHERE {_CLE.format(t='rq')} "
-                           "AND rq.pilier = ? AND rq.percentile >= ?)")
-                params += [_n, _seuil]
+                           f"AND rq.pilier = ? AND {_cond})")
+                params += [_n, _borne]
         where.append("(" + " OR ".join(_ou) + ")")
 
     # Tri & listes : memes filtres, mais pas le classement de 500 lignes.
@@ -4119,12 +4245,14 @@ def carte_joueur(j, extra=None) -> None:
         piliers = requete("""SELECT pilier, percentile, poids, progression FROM fait_pilier
             WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?
             ORDER BY poids DESC""", cle)
+        piliers = ajuster_piliers(piliers, tuple(cle))      # 06/12/2026 : ajustes au niveau du club
         ctx_pos = contexte_positionnement(cle) if (piliers["pilier"] == "positionnement").any() else None
         piliers["pilier"] = noms_piliers_feu(piliers["pilier"], arch, ctx_pos)
         fig = px.bar(piliers, x="percentile", y="pilier", orientation="h",
                      range_x=[0, 100], text="percentile",
-                     labels={"percentile": "Percentile du poste", "pilier": ""},
-                     hover_data={"poids": ":.1%"})
+                     labels={"percentile": "Percentile du poste", "pilier": "",
+                             "percentile_brut": "Percentile brut"},
+                     hover_data={"poids": ":.1%", "percentile_brut": ":.0f"})
         # 26/11/2026 (Alex) : meme degrade rouge -> vert que la fiche resume
         fig.update_traces(texttemplate="%{text:.0f}", textposition="outside",
                           marker_color=[_couleur_percentile(v) for v in piliers["percentile"]], cliponaxis=False)
@@ -4139,6 +4267,9 @@ def carte_joueur(j, extra=None) -> None:
             pts = ev.selection.points if ev else []
         except AttributeError:
             pts = []
+        if k_piliers() != 0 and COEFS_PILIERS_NIVEAU:
+            st.caption(tr(f"Percentiles ajustés au niveau du club (poids {k_piliers() * 100:.0f} %), "
+                          "pilier par pilier ; métriques brutes."))
         detail_pilier(cle, arch, pts[0].get("y") if pts else None, ctx_pos)
 
     with g2:
@@ -5075,6 +5206,7 @@ def _graphe_piliers_compact(cle: tuple, arch: str, ctx=None) -> go.Figure | None
         ORDER BY poids DESC""", cle)
     if piliers.empty:
         return None
+    piliers = ajuster_piliers(piliers, tuple(cle))          # 06/12/2026 : ajustes au niveau du club
     noms = noms_piliers_feu(piliers["pilier"], arch, ctx)
     fig = go.Figure(go.Bar(
         x=piliers["percentile"], y=noms, orientation="h",
@@ -6861,13 +6993,22 @@ def enrichir_liste(player_ids: tuple, lecture_col: str, poids: tuple = POIDS_DEF
 
 
 @st.cache_data(show_spinner=False)
-def piliers_de(cles: tuple) -> pd.DataFrame:
-    """Percentiles par pilier pour un lot de joueurs (comparaison)."""
+def _piliers_bruts_de(cles: tuple) -> pd.DataFrame:
     if not cles:
         return pd.DataFrame()
     ou = " OR ".join(["(playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?)"] * len(cles))
     pa = [v for c in cles for v in c]
-    return requete(f"SELECT playerId, pilier, poids, percentile FROM fait_pilier WHERE {ou}", tuple(pa))
+    return requete(f"""SELECT playerId, squadId, iterationId, position, archetype, pilier, poids, percentile
+        FROM fait_pilier WHERE {ou}""", tuple(pa))
+
+
+def piliers_de(cles: tuple) -> pd.DataFrame:
+    """Percentiles par pilier pour un lot de joueurs (comparaison), ajustes au niveau du club (06/12/2026)."""
+    p = _piliers_bruts_de(cles)
+    if p.empty:
+        return p
+    p = ajuster_piliers(p, list(zip(p.playerId, p.squadId, p.iterationId, p.position, p.archetype)))
+    return p[["playerId", "pilier", "poids", "percentile"]]
 
 
 _toutes = listes_noms()

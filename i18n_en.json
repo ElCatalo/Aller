@@ -976,7 +976,8 @@
 "métriques du score": "metrics of the score",
 "Score = centile dans le championnat de la moyenne des centiles de ces métriques. Valeur brute : saison, par 90 min (ou par 30 min de possession pour avec / sans ballon) ; vitesses et temps : moyenne des matchs, « top » = moyenne de ses meilleurs matchs.": "Score = league percentile of the average percentile of these metrics. Raw value: season, per 90 min (or per 30 min of possession for in / out of possession); speeds and times: average over matches, “top” = average of his best matches.",
 "score": "score",
-"Percentile du score parmi tous les joueurs du poste (100 = meilleur). Recalculé quand on change les poids de l'âge ou du niveau du club.": "Percentile of the score among all players in the position (100 = best). Recomputed when the age or club-level weights are changed."
+"Percentile du score parmi tous les joueurs du poste (100 = meilleur). Recalculé quand on change les poids de l'âge ou du niveau du club.": "Percentile of the score among all players in the position (100 = best). Recomputed when the age or club-level weights are changed.",
+"Percentile brut": "Raw percentile"
 },
 "f": [
 [
@@ -1726,6 +1727,10 @@
 [
 "Classé : {0}",
 "Listed: {0}"
+],
+[
+"Percentiles ajustés au niveau du club (poids {0} %), pilier par pilier ; métriques brutes.",
+"Percentiles adjusted for club level (weight {0}%), pillar by pillar; raw metrics."
 ]
 ],
 "r": [
