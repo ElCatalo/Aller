@@ -1594,7 +1594,7 @@ def pivot_dispo() -> bool:
 
 
 if pivot_dispo():
-    CHAMPS += (", pivot_score, pivot_n, round(pivot_par90,1) AS pivot_par90, pivot_fiabilite, "
+    CHAMPS += (", pivot_score, pivot_score_pct, pivot_n, round(pivot_par90,1) AS pivot_par90, pivot_fiabilite, "
                "pivot_fiabilite_classe")
 
 
@@ -1610,7 +1610,8 @@ def cpa_dispo() -> bool:
 
 if cpa_dispo():
     CHAMPS += (", cpa_centreur_score, cpa_centreur_fiabilite_classe, cpa_receveur_score, cpa_receveur_composition, "
-               "cpa_rec_off_fiabilite_classe, cpa_rec_def_fiabilite_classe, cpa_cfd_score, cpa_cfd_fiabilite_classe")
+               "cpa_rec_off_fiabilite_classe, cpa_rec_def_fiabilite_classe, cpa_cfd_score, cpa_cfd_fiabilite_classe, "
+               "cpa_centreur_score_pct, cpa_receveur_score_pct, cpa_cfd_score_pct")
 
 # Fiabilite d'un pilier CPA, en abrege pour le listing
 CPA_FIAB_COURT = {"bonne": "bonne", "moyenne": "moy.", "faible": "–"}
@@ -2948,8 +2949,9 @@ def section_pivot(j) -> None:
     fi = pivot_fiabilites()
     k = float(fi.loc[fi.mesure == "score", "k"].iloc[0]) if not fi.empty and (fi.mesure == "score").any() else None
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Score pivot", n_(d.pivot_score, "{:.0f}"),
-              help="0-100, 50 = avant-centre moyen. Ramené vers 50 quand l'échantillon est petit.")
+    _pct = d.get("pivot_score_pct")
+    c1.metric("Score pivot", n_(d.pivot_score, "{:.0f}") + (f" · P{_pct:.0f}" if _pct is not None and pd.notna(_pct) else ""),
+              help="0-100, 50 = avant-centre moyen. Ramené vers 50 quand l'échantillon est petit. P = percentile du score parmi les avant-centres de la saison (au moins 15 ballons).")
     c2.metric("Ballons disputés", f"{int(d.pivot_n)}",
               help=f"Sur {int(d.pivot_matchs)} matchs, soit {d.pivot_par_match:.1f} par match.")
     c3.metric("Par match", n_(d.pivot_par_match, "{:.1f}"))
@@ -3063,8 +3065,10 @@ def section_cpa(j) -> None:
                 c1.metric("Buts", f"{int(d.get(pre + 'buts') or 0)} / {int(d[pre + 'n'])}",
                           help="Penaltys marqués / tirés, toute la carrière disponible.")
             else:
-                c1.metric("Score", n_(d.get(pre + "score"), "{:.0f}"),
-                          help="0-100, 50 = moyen. Ramené vers 50 quand l'échantillon est petit ; vide si fiabilité faible.")
+                _pct = d.get(pre + "score_pct")
+                c1.metric("Score", n_(d.get(pre + "score"), "{:.0f}")
+                          + (f" · P{_pct:.0f}" if _pct is not None and pd.notna(_pct) else ""),
+                          help="0-100, 50 = moyen. Ramené vers 50 quand l'échantillon est petit ; vide si fiabilité faible. P = percentile du score parmi les joueurs au score publié.")
             c2.metric("Actions", f"{int(d[pre + 'n'])}", help=f"Nombre de {unite}.")
             c3.metric("Matchs / saisons", f"{int(d[pre + 'matchs'])} / {int(d[pre + 'saisons'])}")
             c4.metric("Fiabilité", classe.capitalize(),
@@ -5329,7 +5333,7 @@ def _lignes_compactes(j, cle: tuple) -> list[str]:
                       f"{_pc(x.pct_reussite_fp_vs_attendu_100)} · élimine {_pc(x.pct_bypassed_vs_attendu_p90)}")
     # Piliers CPA (indicatifs, hors score) : score vide quand la fiabilite du pilier est faible.
     if arch != "GK" and "cpa_centreur_score" in j.index:
-        cpa = [(lab, j.get(c)) for lab, c in (("centreur", "cpa_centreur_score"),
+        cpa = [(lab, j.get(c + "_pct")) for lab, c in (("centreur", "cpa_centreur_score"),
                                               ("receveur aérien", "cpa_receveur_score"),
                                               ("coup franc direct", "cpa_cfd_score"))]
         if any(pd.notna(v) for _, v in cpa):
@@ -5339,7 +5343,7 @@ def _lignes_compactes(j, cle: tuple) -> list[str]:
             lignes.append("**CPA** : trop peu d'actions pour une lecture fiable")
     # Pivot aerien (avant-centres seulement), score en beta.
     if arch == "NINE" and "pivot_score" in j.index and pd.notna(j.get("pivot_score")):
-        lignes.append(f"**Pivot aérien** : {_pc(j.pivot_score)} · fiabilité "
+        lignes.append(f"**Pivot aérien** : {_pc(j.get('pivot_score_pct'))} · fiabilité "
                       f"{tr(str(j.get('pivot_fiabilite_classe') or '–'))}")
     # Gros matchs : meme regle que verdict_adversaire (ecart face au top du championnat).
     if x is not None:
@@ -6100,7 +6104,7 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
             st.caption(f"Joueurs **{premier} à {dernier}** sur {total}, classés par {lecture.lower()}. "
                        "👉 Clique sur une ligne pour ouvrir la fiche du joueur.")
             _colonnes_profil = ["profil_principal"]
-        _colonnes_pivot = (["pivot_score", "pivot_n", "pivot_par90", "pivot_fiabilite_classe"]
+        _colonnes_pivot = (["pivot_score_pct", "pivot_n", "pivot_par90", "pivot_fiabilite_classe"]
                            if archetype == "NINE" and "pivot_score" in res else [])
         # Piliers CPA (indicatifs, hors score) : score vide si la fiabilite du pilier est faible
         _colonnes_cpa = []
@@ -6110,7 +6114,7 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
                 res.cpa_rec_def_fiabilite_classe.map(CPA_FIAB_COURT).fillna("–")
             res["fiab_cpa"] = ("Centre " + _f("cpa_centreur_fiabilite_classe") + " · Récep. " + _rec
                                + " · CF " + _f("cpa_cfd_fiabilite_classe"))
-            _colonnes_cpa = ["cpa_centreur_score", "cpa_receveur_score", "cpa_cfd_score", "fiab_cpa"]
+            _colonnes_cpa = ["cpa_centreur_score_pct", "cpa_receveur_score_pct", "cpa_cfd_score_pct", "fiab_cpa"]
         _colonnes_sck = [c for c in (f"sc_{k}" for k, _ in SCK_SCORES) if c in res]   # 02/12/2026
         if sck_tri:
             st.caption(f"Tri par score SkillCorner : {dict(SCK_SCORES)[sck_tri]}.")
@@ -6133,25 +6137,25 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
                 "contrat_fin": st.column_config.DateColumn(
                     "Fin contrat", format="MM/YYYY",
                     help="Fin de contrat selon Impect. Vide = non renseignée."),
-                "pivot_score": st.column_config.ProgressColumn(
-                    "Pivot aérien (bêta)", min_value=0, max_value=100, format="%.0f",
-                    help="Score de pivot aérien (0-100, 50 = avant-centre moyen), déjà ramené vers 50 "
-                         "quand il a disputé peu de ballons. Détail dans la fiche."),
+                "pivot_score_pct": st.column_config.ProgressColumn(
+                    "Pivot aérien (bêta)", min_value=0, max_value=100, format="P%.0f",
+                    help="Percentile du score de pivot aérien parmi les avant-centres de la saison (score déjà ramené "
+                         "vers 50 quand il a disputé peu de ballons). Score 0-100 et détail dans la fiche."),
                 "pivot_n": st.column_config.NumberColumn(
                     "Ballons aériens", format="%d",
                     help="Ballons aériens joués vers l'avant dans la zone, dont il est le premier concerné "
                          "(gagnés ou perdus en duel), sur la saison."),
                 "pivot_par90": st.column_config.NumberColumn(
                     "Par 90", format="%.1f", help="Ballons aériens disputés dans la zone par 90 minutes."),
-                "cpa_centreur_score": st.column_config.ProgressColumn(
-                    "Centreur CPA", min_value=0, max_value=100, format="%.0f",
-                    help='Centreur sur coups de pied arrêtés (0-100, 50 = moyen) : centres directs sur corner et coups francs indirects centrés, jeu court exclu. xG des tirs dans les 5 s, 1er contact gagné par un coéquipier, tir obtenu, buts par centre, pxT, volume. Toute la carrière (saisons récentes plus lourdes). Vide si trop peu de centres pour un score fiable. Indicatif, hors score.'),
-                "cpa_receveur_score": st.column_config.ProgressColumn(
-                    "Receveur aérien CPA", min_value=0, max_value=100, format="%.0f",
-                    help='Receveur aérien sur coups de pied arrêtés (0-100, 50 = moyen) : 60 % offensif (xG de ses tirs, buts par tir, duels aériens, 1er contact sur corners, coups francs centrés, touches longues) + 40 % défensif (duels aériens, 1er contact sur les CPA adverses). Seuls les volets fiables comptent. Toute la carrière. Indicatif, hors score.'),
-                "cpa_cfd_score": st.column_config.ProgressColumn(
-                    "Coup franc direct", min_value=0, max_value=100, format="%.0f",
-                    help='Tireur de coup franc direct (0-100, 50 = moyen) : qualité de frappe (xG post-tir − xG), % cadrés, buts − xG, buts par coup franc, xG moyen. Penalties exclus. Toute la carrière. Vide si trop peu de tirs. Indicatif, hors score.'),
+                "cpa_centreur_score_pct": st.column_config.ProgressColumn(
+                    "Centreur CPA", min_value=0, max_value=100, format="P%.0f",
+                    help='Centreur sur coups de pied arrêtés (percentile parmi les joueurs au score publié ; score 0-100 dans la fiche) : centres directs sur corner et coups francs indirects centrés, jeu court exclu. xG des tirs dans les 5 s, 1er contact gagné par un coéquipier, tir obtenu, buts par centre, pxT, volume. Toute la carrière (saisons récentes plus lourdes). Vide si trop peu de centres pour un score fiable. Indicatif, hors score.'),
+                "cpa_receveur_score_pct": st.column_config.ProgressColumn(
+                    "Receveur aérien CPA", min_value=0, max_value=100, format="P%.0f",
+                    help='Receveur aérien sur coups de pied arrêtés (percentile parmi les joueurs au score publié ; score 0-100 dans la fiche) : 60 % offensif (xG de ses tirs, buts par tir, duels aériens, 1er contact sur corners, coups francs centrés, touches longues) + 40 % défensif (duels aériens, 1er contact sur les CPA adverses). Seuls les volets fiables comptent. Toute la carrière. Indicatif, hors score.'),
+                "cpa_cfd_score_pct": st.column_config.ProgressColumn(
+                    "Coup franc direct", min_value=0, max_value=100, format="P%.0f",
+                    help='Tireur de coup franc direct (percentile parmi les joueurs au score publié ; score 0-100 dans la fiche) : qualité de frappe (xG post-tir − xG), % cadrés, buts − xG, buts par coup franc, xG moyen. Penalties exclus. Toute la carrière. Vide si trop peu de tirs. Indicatif, hors score.'),
                 "fiab_cpa": st.column_config.TextColumn(
                     "Fiabilité CPA", help="Fiabilité de chaque pilier CPA, mesurée séparément : bonne, moy. (moyenne) ou – (trop peu d'actions, score masqué). Récep. = offensif/défensif."),
                 "pivot_fiabilite_classe": st.column_config.TextColumn(
