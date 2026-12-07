@@ -4144,10 +4144,13 @@ def carte_joueur(j, extra=None) -> None:
         ("Qualité actuelle", n_(j.qualite), _rang if SC == "qualite_actuelle" else None,
          LECTURES["Qualité actuelle (niveau JPL)"]["aide"]),
     ]
-    if _avec_sans_age:
-        _mets.append(("Score hors âge", n_(j.score_sans_age),
+    # 07/12/2026 (Alex) : la case « Score hors âge » est remplacée par le percentile
+    # au poste (archétype, toutes ligues) de la lecture active ; le Score sans l'âge
+    # reste détaillé dans l'explication sous les cases.
+    if "percentile" in j.index and pd.notna(j.percentile):
+        _mets.append(("Percentile du poste", n_(j.percentile, "{:.0f}"),
                       _rang if SC == "score_sans_age" else None,
-                      LECTURES["Score sans l'âge (performance + niveau)"]["aide"]))
+                      "Percentile du joueur à ce poste, toutes ligues."))
     _mets += [("Âge", n_(j.age), None, None),
               ("Minutes", n_(j.minutes, "{:.0f}"), f"{n_(j.matchs, '{:.0f}')} matchs", None)]
     if _avec_buts:
