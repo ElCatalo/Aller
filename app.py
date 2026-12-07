@@ -434,7 +434,7 @@ def _i18n_installer() -> None:
     DeltaGenerator._i18n_pose = True
 
 
-ONGLETS = ["Scouting saison", "Tri & listes", "Monitoring", "Jeu sous pression", "Jeunes internationaux",
+ONGLETS = ["Scouting saison", "Graphiques", "Tri & listes", "Monitoring", "Jeu sous pression", "Jeunes internationaux",
            "Sporting de Charleroi"]
 # Sous-onglets de « Tri & listes » (25/11/2026, nouveau systeme de shortlists par poste).
 TRI_ONGLETS = ["Trier", "Alertes", "Listes"]
@@ -1366,7 +1366,7 @@ MON = params_monitoring()
 # ----------------------------------------------------------------- onglets
 # Onglets a execution paresseuse : seul l'onglet ouvert calcule sa page, et la
 # barre laterale s'adapte (periode et minutes sur la periode en Monitoring).
-onglet_saison, onglet_tri, onglet_mon, onglet_pression, onglet_jeunes, onglet_rcsc = st.tabs(
+onglet_saison, onglet_graph, onglet_tri, onglet_mon, onglet_pression, onglet_jeunes, onglet_rcsc = st.tabs(
     ONGLETS, key="onglet", on_change="rerun")
 # Onglet « Tri & listes » (25/11/2026) : trois sous-onglets, paresseux eux aussi.
 # Trier et Listes lisent les filtres du scouting de saison ; Alertes ceux du
@@ -1389,6 +1389,9 @@ VUE_JEUNES = bool(onglet_jeunes.open)
 # des filtres de la barre laterale (poste, championnat, minutes...), on evite
 # donc la grosse requete de classement quand il est ouvert.
 VUE_RCSC = bool(onglet_rcsc.open)
+# Onglet « Graphiques » (07/12/2026) : nuages de points par thematique (themes_graphiques.py),
+# memes filtres que le Scouting saison, sans le classement de 500 lignes.
+VUE_GRAPH = bool(onglet_graph.open)
 
 # ----------------------------------------------------------------- filtres
 with st.sidebar:
@@ -2373,8 +2376,8 @@ if not MONITORING and not VUE_RCSC and not VUE_PRESSION and not VUE_JEUNES:
                 params += [_n, _borne]
         where.append("(" + " OR ".join(_ou) + ")")
 
-    # Tri & listes : memes filtres, mais pas le classement de 500 lignes.
-    if not VUE_TRI:
+    # Tri & listes et Graphiques : memes filtres, mais pas le classement de 500 lignes.
+    if not VUE_TRI and not VUE_GRAPH:
         page = page_courante(f"{' AND '.join(where)}|{params}")
 
         # Les statistiques portent sur TOUS les joueurs filtres, pas sur la page affichee.
@@ -5965,6 +5968,327 @@ def vue_listes() -> None:
                            "modifiable aussi depuis la fiche complète du joueur.")
 
 
+# ============================================================================
+# GRAPHIQUES PAR THEMATIQUE (07/12/2026, demande d'Alex)
+# ============================================================================
+# Nuages de points prefaits (themes_graphiques.py) sur les joueurs retenus par les
+# filtres de la barre laterale -- les MEMES lignes que le classement du Scouting
+# saison (where/params) -- et les KPI bruts Impect de la table fait_kpi_theme
+# (taux par 90 minutes, NON ajustes au niveau du championnat). Purement descriptif :
+# rien de cet onglet n'entre dans un score.
+try:
+    import themes_graphiques as TG
+except ImportError:          # module absent du deploiement : l'onglet affiche un message
+    TG = None
+GRAPH_MAX = 20_000           # au-dela, on garde les joueurs les mieux classes a la lecture choisie
+GRAPH_RCSC = 374             # = RCSC_SQUAD_ID (defini plus bas, onglet maison)
+GRAPH_ECHELLES = ["Valeurs", "Percentiles"]
+GRAPH_COULEURS = {"Score": "percentile", "Âge": "age", "Niveau du club": "rating_club", "Aucune": None}
+GRAPH_LIBRE = "Graphique libre"
+
+
+def kpi_theme_dispo() -> bool:
+    if TG is None:
+        return False
+    try:
+        return "minutes_kpi" in _colonnes(TG.TABLE)
+    except duckdb.Error:
+        return False
+
+
+def _sql_graphiques(cond: str) -> str:
+    """Lignes de v_joueurs (colonnes CHAMPS, comme le classement) + KPI bruts du meme joueur-saison-poste."""
+    vcols = _colonnes("v_joueurs")
+    extra = "".join(f", {c}" for c in TG.COLONNES_VJ
+                    if c in vcols and c not in ("age", "score", "minutes", "taille_cm"))
+    kcols = ", ".join(f"k.{c}" for c in ["minutes_kpi"] + TG.KPI_BRUTS)
+    return f"""SELECT j.*, {kcols}
+        FROM (SELECT {CHAMPS}{extra} FROM v_joueurs WHERE {cond}
+              ORDER BY {SC} DESC NULLS LAST LIMIT {GRAPH_MAX}) j
+        LEFT JOIN {TG.TABLE} k ON k.playerId = j.playerId AND k.squadId = j.squadId
+             AND k.iterationId = j.iterationId AND k.position = j.position"""
+
+
+def donnees_graphiques() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(joueurs des filtres, reperes Charleroi). Les reperes ignorent les filtres sauf poste et saison :
+    nos joueurs restent visibles meme quand l'age, les minutes ou les championnats les excluraient."""
+    d = requete(_sql_graphiques(" AND ".join(where)), tuple(params))
+    cond, prm = ["archetype = ?", "squadId = ?", "minutes_jouees >= 300"], [archetype, GRAPH_RCSC]
+    if saison:
+        cond.append(f"saison IN ({','.join('?' * len(saison))})")
+        prm += list(saison)
+    return d, requete(_sql_graphiques(" AND ".join(cond)), tuple(prm))
+
+
+def _pct_contre(ref: pd.Series, v: pd.Series, sens: int) -> pd.Series:
+    """Percentile de chaque valeur de v parmi ref, oriente (100 = meilleur, rang moyen pour les ex aequo)."""
+    r = np.sort((pd.to_numeric(ref, errors="coerce") * sens).dropna().to_numpy())
+    w = (pd.to_numeric(v, errors="coerce") * sens).to_numpy(dtype=float)
+    if not len(r):
+        return pd.Series(np.nan, index=v.index)
+    p = (np.searchsorted(r, w, side="left") + np.searchsorted(r, w, side="right")) / 2 / len(r) * 100
+    return pd.Series(np.where(np.isnan(w), np.nan, p), index=v.index)
+
+
+def _preparer_nuage(d: pd.DataFrame, x: str, y: str) -> tuple[pd.DataFrame, int]:
+    """Lignes affichables : les deux valeurs connues et, pour un ratio, assez de tentatives sur la saison."""
+    f = d.copy()
+    f["_x"], f["_y"] = TG.calculer(f, x), TG.calculer(f, y)
+    ok = f["_x"].notna() & f["_y"].notna()
+    n = int(ok.sum())
+    for cle in (x, y):
+        vol = TG.volume(f, cle)
+        if vol is not None:
+            ok &= vol.fillna(0) >= TG.METRIQUES[cle]["vmin"]
+    return f[ok], n - int(ok.sum())
+
+
+def _fmt_metrique(cle: str):
+    f = TG.METRIQUES[cle]["fmt"]
+    return lambda v: "—" if pd.isna(v) else format(float(v), f)
+
+
+def _fig_nuage(f: pd.DataFrame, r: pd.DataFrame | None, x: str, y: str, pct: bool, couleur: str,
+               n_noms: int, evidence: list[str], taille_minutes: bool, hauteur: int = 640,
+               petite: bool = False) -> tuple[go.Figure, list]:
+    """Nuage X / Y. En haut a droite = mieux sur les deux axes (axe inverse quand moins est mieux).
+    Renvoie la figure et, pour chaque trace, l'index des lignes de f (clic -> fiche)."""
+    mx, my = TG.METRIQUES[x], TG.METRIQUES[y]
+    f = f.copy()
+    f["_px"], f["_py"] = _pct_contre(f["_x"], f["_x"], mx["sens"]), _pct_contre(f["_y"], f["_y"], my["sens"])
+    cx, cy = ("_px", "_py") if pct else ("_x", "_y")
+    fx, fy = _fmt_metrique(x), _fmt_metrique(y)
+    hover = ("<b>%{customdata[0]}</b><br>%{customdata[1]} · %{customdata[2]} %{customdata[3]}<br>"
+             + tr("Âge") + " %{customdata[4]} · %{customdata[5]} min<br>"
+             + tr(mx["lib"]) + " : %{customdata[6]} (P%{customdata[8]})<br>"
+             + tr(my["lib"]) + " : %{customdata[7]} (P%{customdata[9]})<extra></extra>")
+
+    def donnees(t: pd.DataFrame):
+        return np.column_stack([t["nom"].astype(str), t["club"].astype(str), t["competition"].astype(str),
+                                t["saison"].astype(str), t["age"].map(lambda a: "—" if pd.isna(a) else f"{a:.0f}"),
+                                t["minutes"].map(lambda m: "—" if pd.isna(m) else f"{m:.0f}"),
+                                t["_x"].map(fx), t["_y"].map(fy),
+                                t["_px"].map(lambda p: "—" if pd.isna(p) else f"{p:.0f}"),
+                                t["_py"].map(lambda p: "—" if pd.isna(p) else f"{p:.0f}")])
+
+    pop = f[f["squadId"] != GRAPH_RCSC]
+    fig, traces = go.Figure(), []
+    col = GRAPH_COULEURS.get(couleur)
+    if col and col in pop.columns and pd.to_numeric(pop[col], errors="coerce").notna().any():
+        cv = pd.to_numeric(pop[col], errors="coerce")
+        bornes = (17, 35) if col == "age" else (0, 100) if col == "percentile" else \
+            (float(cv.quantile(.05)), float(cv.quantile(.95)))
+        teinte = dict(color=cv, colorscale="RdYlGn_r" if col == "age" else "RdYlGn", cmin=bornes[0], cmax=bornes[1],
+                      showscale=not petite, colorbar=dict(title=dict(text=tr(couleur), side="right"),
+                                                          thickness=10, len=0.55, x=1.01))
+    else:
+        teinte = dict(color="#8E9195")
+    if taille_minutes:
+        m = pd.to_numeric(pop["minutes"], errors="coerce")
+        etendue = max(float(m.max() - m.min()), 1.0) if m.notna().any() else 1.0
+        taille = (4 + 9 * ((m - m.min()) / etendue).clip(0, 1)).fillna(6)
+    else:
+        taille = pd.Series(7.0, index=pop.index)
+    if petite:
+        taille = taille * 0.8
+    fig.add_trace(go.Scattergl(x=pop[cx], y=pop[cy], mode="markers", customdata=donnees(pop), hovertemplate=hover,
+                               marker=dict(size=taille, opacity=0.72, line=dict(width=0), **teinte),
+                               showlegend=False, name=""))
+    traces.append(pop.index)
+
+    # Noms : les extremes de chaque axe et les meilleurs compromis (somme des percentiles).
+    if n_noms and len(pop):
+        k = max(1, n_noms // 4)
+        choix = pop["_px"].nlargest(k).index.union(pop["_py"].nlargest(k).index)
+        reste = n_noms - len(choix)
+        if reste > 0:
+            choix = choix.union((pop["_px"] + pop["_py"]).drop(choix).nlargest(reste).index)
+        e = pop.loc[choix]
+        fig.add_trace(go.Scatter(x=e[cx], y=e[cy], mode="markers+text", text=e["nom"], textposition="top center",
+                                 textfont=dict(size=9 if petite else 10, color=_ENCRE),
+                                 marker=dict(size=taille.loc[choix] + 3, color="rgba(0,0,0,0)",
+                                             line=dict(width=1.2, color=_ENCRE)),
+                                 customdata=donnees(e), hovertemplate=hover, showlegend=False, name=""))
+        traces.append(e.index)
+    # Joueurs mis en evidence (noms tapes dans « Mettre en evidence »).
+    if evidence:
+        noms = pop["nom"].astype(str).map(_plier)
+        e = pop[noms.map(lambda n: any(t in n for t in evidence))]
+        if len(e):
+            fig.add_trace(go.Scatter(x=e[cx], y=e[cy], mode="markers+text", text="<b>" + e["nom"] + "</b>",
+                                     textposition="bottom center", textfont=dict(size=11, color=_ENCRE),
+                                     marker=dict(symbol="star", size=15, color=_ENCRE, line=dict(width=1, color="#FFF")),
+                                     customdata=donnees(e), hovertemplate=hover, name=tr("Mis en évidence")))
+            traces.append(e.index)
+    # Reperes Charleroi (requete a part : visibles meme hors filtres), percentiles parmi la selection.
+    if r is not None and len(r):
+        r = r.copy()
+        r["_px"], r["_py"] = _pct_contre(f["_x"], r["_x"], mx["sens"]), _pct_contre(f["_y"], r["_y"], my["sens"])
+        fig.add_trace(go.Scatter(x=r[cx], y=r[cy], mode="markers+text", text=r["nom"], textposition="bottom center",
+                                 textfont=dict(size=10, color=_ENCRE),
+                                 marker=dict(symbol="diamond", size=12, color="#FFFFFF", line=dict(width=2, color=_ENCRE)),
+                                 customdata=donnees(r), hovertemplate=hover, name="Sporting Charleroi"))
+        traces.append(None)            # reperes : pas de fiche par clic (lignes hors selection)
+
+    mvx, mvy = (50.0, 50.0) if pct else (float(f["_x"].median()), float(f["_y"].median()))
+    fig.add_vline(x=mvx, line_dash="dot", line_color="#A8ABAF", line_width=1)
+    fig.add_hline(y=mvy, line_dash="dot", line_color="#A8ABAF", line_width=1)
+    fig.add_annotation(xref="paper", yref="paper", x=1, y=1, xanchor="right", yanchor="top", showarrow=False,
+                       text="↗ " + tr("fort sur les deux axes"), font=dict(size=10, color=_GRIS))
+
+    def titre_axe(m: dict) -> str:
+        t = tr(m["lib"])
+        if pct:
+            return t + " — " + tr("percentile")
+        return t + (" — " + tr("axe inversé") if m["sens"] < 0 else "")
+
+    for maj, m in ((fig.update_xaxes, mx), (fig.update_yaxes, my)):
+        maj(title=dict(text=titre_axe(m)), zeroline=False,
+            range=[-3, 103] if pct else None,
+            autorange=False if pct else ("reversed" if m["sens"] < 0 else True))
+    fig.update_layout(height=hauteur, margin=dict(t=10, b=10, l=10, r=10),
+                      legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="left", x=0, font=dict(size=11)),
+                      showlegend=not petite)
+    return fig, traces
+
+
+def _tableau_nuage(f: pd.DataFrame, x: str, y: str) -> pd.DataFrame:
+    """Les joueurs du nuage, du meilleur compromis X + Y au moins bon (percentiles orientes)."""
+    mx, my = TG.METRIQUES[x], TG.METRIQUES[y]
+    px_, py_ = _pct_contre(f["_x"], f["_x"], mx["sens"]), _pct_contre(f["_y"], f["_y"], my["sens"])
+    t = pd.DataFrame({"Joueur": f["nom"], "Club": f["club"], "Championnat": f["competition"], "Saison": f["saison"],
+                      "Âge": f["age"], "Minutes": f["minutes"], mx["lib"]: f["_x"].astype(float).round(3),
+                      "Percentile · " + mx["lib"]: px_.round(0)}, index=f.index)
+    if y != x:
+        t[my["lib"]] = f["_y"].astype(float).round(3)
+        t["Percentile · " + my["lib"]] = py_.round(0)
+    t[COURT] = f["score"]
+    return t.loc[(px_ + (py_ if y != x else 0)).sort_values(ascending=False).index]
+
+
+def _choix_graphique() -> tuple[str, str, str, str, list]:
+    """Thematique, graphique prefait (ou axes libres). Renvoie titre, question, x, y, graphes du theme."""
+    noms = [t[0] for t in TG.THEMES] + [GRAPH_LIBRE]
+    theme = st.pills("Thématique", noms, default=noms[0], key="gr_theme") or noms[0]
+    if theme == GRAPH_LIBRE:
+        options = list(TG.METRIQUES)
+        lib = lambda k: f"{TG.METRIQUES[k]['groupe']} · {TG.METRIQUES[k]['lib']}"   # noqa: E731
+        c1, c2 = st.columns(2)
+        x = c1.selectbox("Axe horizontal", options, index=options.index("po_passe"), format_func=lib, key="gr_x")
+        y = c2.selectbox("Axe vertical", options, index=options.index("pd_passe"), format_func=lib, key="gr_y")
+        return f"{tr(TG.METRIQUES[x]['lib'])} × {tr(TG.METRIQUES[y]['lib'])}", "", x, y, []
+    graphes = next(g for t, _, g in TG.THEMES if t == theme)
+    titres = [g[0] for g in graphes]
+    titre = st.radio("Graphique", titres, horizontal=True, key=f"gr_g_{theme}") or titres[0]
+    g = graphes[titres.index(titre)]
+    return g[0], g[2], g[4], g[5], graphes
+
+
+def vue_graphiques() -> None:
+    st.subheader("Graphiques par thématique")
+    if not kpi_theme_dispo():
+        st.info("Les KPI de cet onglet ne sont pas encore dans la base : ils arrivent avec la prochaine "
+                "construction (db_build.py, cycle de nuit).")
+        return
+    st.caption("Chaque point est un joueur-saison retenu par les filtres de la barre latérale (poste, saison, "
+               "championnats, âge, minutes…). Valeurs Impect par 90 minutes, **non ajustées au niveau du "
+               "championnat** : pour comparer à périmètre égal, filtre par pays ou par niveau de division, ou "
+               "colore les points par niveau du club. Clique un point ou une ligne du tableau pour ouvrir la fiche.")
+    titre, question, x, y, graphes = _choix_graphique()
+    with st.expander("Réglages du graphique", expanded=False):
+        o1, o2, o3 = st.columns(3)
+        echelle = o1.segmented_control("Échelle", GRAPH_ECHELLES, default=GRAPH_ECHELLES[0], key="gr_echelle",
+                                       help="Valeurs : unités Impect (par 90, %). Percentiles : rang parmi les "
+                                            "joueurs affichés, 100 = meilleur, ce qui écarte l'effet des "
+                                            "valeurs extrêmes.") or GRAPH_ECHELLES[0]
+        couleur = o2.selectbox("Couleur des points", list(GRAPH_COULEURS), key="gr_couleur",
+                               help="Score : percentile de la lecture choisie au poste. Âge : vert = jeune. "
+                                    "Niveau du club : rating Impect du club, vert = plus fort.")
+        n_noms = o3.slider("Noms affichés", 0, 40, 12, key="gr_noms",
+                           help="Les meilleurs de chaque axe et les meilleurs compromis des deux.")
+        o4, o5, o6 = st.columns(3)
+        taille_min = o4.toggle("Taille selon les minutes", value=True, key="gr_taille",
+                               help="Un gros point = beaucoup de minutes, donc une valeur plus fiable.")
+        reperes = o5.toggle("Repères Charleroi", value=True, key="gr_rcsc",
+                            help="Nos joueurs du même poste et des mêmes saisons (300 minutes et plus), même "
+                                 "s'ils sortent des autres filtres. Percentiles calculés parmi les joueurs "
+                                 "affichés.")
+        mosaique = o6.toggle("Vue d'ensemble du thème", value=False, key="gr_mosaique", disabled=not graphes,
+                             help="Tous les graphiques de la thématique, en petit.")
+        evid = st.text_input("Mettre en évidence", key="gr_evidence",
+                             placeholder="noms séparés par des virgules, ex. Lázaro, Granaas")
+    evidence = [_plier(t.strip()) for t in evid.split(",") if t.strip()]
+    pct = echelle == "Percentiles"
+
+    with st.spinner("Chargement des joueurs…"):
+        d, r = donnees_graphiques()
+    if d.empty:
+        st.info("Aucun joueur avec ces filtres.")
+        return
+    if len(d) >= GRAPH_MAX:
+        st.caption(f"Plus de {GRAPH_MAX:,} joueurs : seuls les {GRAPH_MAX:,} premiers à la lecture choisie sont "
+                   "affichés.".replace(",", " "))
+
+    if mosaique and graphes:
+        for i in range(0, len(graphes), 2):
+            cols = st.columns(2)
+            for c, g in zip(cols, graphes[i:i + 2]):
+                f, _ = _preparer_nuage(d, g[4], g[5])
+                rr = _preparer_nuage(r, g[4], g[5])[0] if reperes and len(r) else None
+                with c:
+                    st.markdown(f"**{g[0]}**")
+                    st.caption(g[2])
+                    if f.empty:
+                        st.caption("Pas assez de joueurs mesurés.")
+                        continue
+                    fig, _ = _fig_nuage(f, rr, g[4], g[5], pct, couleur, min(n_noms, 6), evidence, taille_min,
+                                        hauteur=380, petite=True)
+                    st.plotly_chart(fig, width="stretch", key=f"gr_mini_{g[4]}_{g[5]}")
+        return
+
+    f, ecartes = _preparer_nuage(d, x, y)
+    rr = _preparer_nuage(r, x, y)[0] if reperes and len(r) else None
+    st.markdown(f"**{titre}**")
+    if question:
+        st.caption(question)
+    if f.empty:
+        st.info("Aucun joueur n'a les deux mesures avec ces filtres.")
+        return
+    fig, traces = _fig_nuage(f, rr, x, y, pct, couleur, n_noms, evidence, taille_min)
+    ev = st.plotly_chart(fig, width="stretch", key="gr_fig", on_select="rerun", selection_mode="points")
+    mx, my = TG.METRIQUES[x], TG.METRIQUES[y]
+    aides = [f"**{tr(m['lib'])}** : {tr(m['aide'])}" for m in ((mx, my) if x != y else (mx,)) if m["aide"]]
+    note = tr("{0} joueurs affichés").format(len(f)) + (
+        " · " + tr("{0} écartés : ratio calculé sur trop peu de tentatives").format(ecartes) if ecartes else "")
+    st.caption("  \n".join(aides + [note]))
+
+    # Clic sur un point -> fiche ; sinon ligne cochee du tableau.
+    choisi = None
+    try:
+        pts = ev.selection.points if ev else []
+    except AttributeError:
+        pts = []
+    if pts:
+        p0 = pts[0]
+        n_trace, i_point = p0.get("curve_number"), p0.get("point_index", p0.get("point_number"))
+        if n_trace is not None and i_point is not None and n_trace < len(traces) and traces[n_trace] is not None:
+            choisi = traces[n_trace][int(i_point)]
+    t = _tableau_nuage(f, x, y)
+    cfg = {c: st.column_config.ProgressColumn(c, min_value=0, max_value=100, format="%d")
+           for c in t.columns if c.startswith("Percentile · ")}
+    cfg["Âge"] = st.column_config.NumberColumn("Âge", format="%.0f")
+    ev_t = st.dataframe(t, hide_index=True, width="stretch", height=380, key="gr_tableau", on_select="rerun",
+                        selection_mode="single-row", column_config=cfg)
+    st.download_button("Télécharger le tableau (CSV)", en_csv(t), file_name=f"graphique_{archetype}_{x}_{y}.csv",
+                       mime="text/csv", key="gr_csv")
+    sel = ev_t.selection["rows"] if ev_t and "rows" in ev_t.selection else []
+    if choisi is None and sel:
+        choisi = t.index[sel[0]]
+    if choisi is not None and choisi in f.index:
+        st.divider()
+        carte_joueur(f.loc[choisi])
+
+
 club_param = st.query_params.get("club")
 fiche_param = st.query_params.get("fiche")
 
@@ -5972,6 +6296,7 @@ fiche_param = st.query_params.get("fiche")
 # depuis le Monitoring y reste : le bouton retour ramene au classement.
 with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VUE] if VUE_TRI else
       onglet_mon if MONITORING else
+      onglet_graph if VUE_GRAPH else
       onglet_rcsc if VUE_RCSC else
       onglet_pression if VUE_PRESSION else onglet_saison):
     # Rappel visible sur chaque vue : un Score lu avec des poids modifies ne doit
@@ -6050,6 +6375,9 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
 
     elif MONITORING:
         vue_monitoring()
+
+    elif VUE_GRAPH:
+        vue_graphiques()
 
     elif VUE_RCSC or VUE_PRESSION or VUE_JEUNES:
         # L'onglet maison se dessine dans son propre bloc plus bas : ici on ne
