@@ -6002,9 +6002,19 @@ def kpi_theme_dispo() -> bool:
 def _sql_graphiques(cond: str) -> str:
     """Lignes de v_joueurs (colonnes CHAMPS, comme le classement) + KPI bruts du meme joueur-saison-poste."""
     vcols = _colonnes("v_joueurs")
-    extra = "".join(f", {c}" for c in TG.COLONNES_VJ
-                    if c in vcols and c not in ("age", "score", "minutes", "taille_cm"))
-    kcols = ", ".join(f"k.{c}" for c in ["minutes_kpi"] + TG.KPI_BRUTS)
+    # colonnes deja rendues par CHAMPS (alias compris : pivot_score, qualite...) : pas de doublon de nom
+    deja = set(requete(f"SELECT {CHAMPS} FROM v_joueurs LIMIT 0").columns)
+    extra = "".join(f", {c}" for c in TG.COLONNES_VJ if c in vcols and c not in deja)
+    # 07/12/2026 : physique SkillCorner (meme jointure que SCK_SELECT : joueur + saison, meilleur club)
+    if SCK_FICHIER is not None and TG.COLONNES_SC:
+        sc_dispo = _colonnes_skillcorner(str(SCK_FICHIER))
+        extra += "".join(
+            f", (SELECT max(s.{c}) FROM read_parquet('{_sck_chemin}') s WHERE s.playerId = v_joueurs.playerId "
+            f"AND s.saison = v_joueurs.saison) AS sc_{c}" for c in TG.COLONNES_SC if c in sc_dispo)
+    # un KPI ajoute au catalogue n'est dans la table qu'apres le prochain db_build : NULL en attendant
+    kdispo = _colonnes(TG.TABLE)
+    kcols = ", ".join(f"k.{c}" if c in kdispo else f"CAST(NULL AS DOUBLE) AS {c}"
+                      for c in ["minutes_kpi"] + TG.KPI_BRUTS)
     return f"""SELECT j.*, {kcols}
         FROM (SELECT {CHAMPS}{extra} FROM v_joueurs WHERE {cond}
               ORDER BY {SC} DESC NULLS LAST LIMIT {GRAPH_MAX}) j
@@ -6020,7 +6030,52 @@ def donnees_graphiques() -> tuple[pd.DataFrame, pd.DataFrame]:
     if saison:
         cond.append(f"saison IN ({','.join('?' * len(saison))})")
         prm += list(saison)
-    return d, requete(_sql_graphiques(" AND ".join(cond)), tuple(prm))
+    r = requete(_sql_graphiques(" AND ".join(cond)), tuple(prm))
+    return _piliers_graphiques(d), _piliers_graphiques(r)
+
+
+@st.cache_data(show_spinner=False)
+def _colonnes_skillcorner(chemin: str) -> frozenset:
+    return frozenset(connexion().execute(f"DESCRIBE SELECT * FROM read_parquet('{chemin.replace(chr(39), chr(39) * 2)}')")
+                     .df()["column_name"])
+
+
+@st.cache_data(show_spinner=False)
+def piliers_du_poste(arch: str) -> list[str]:
+    """Piliers calcules pour ce poste (table fait_pilier) : seuls ceux-la sont proposes dans le graphique libre."""
+    try:
+        return requete("SELECT DISTINCT pilier FROM fait_pilier WHERE archetype = ?", (arch,))["pilier"].tolist()
+    except duckdb.Error:
+        return []
+
+
+def _piliers_graphiques(d: pd.DataFrame) -> pd.DataFrame:
+    """07/12/2026 (Alex) : ajoute pil_<pilier> = percentile du pilier au poste, ajuste au niveau du club comme
+    dans la fiche (ajuster_piliers, ici vectorise : meme interpolation sur les quantiles du pool)."""
+    if d.empty:
+        return d
+    ids = sorted({int(i) for i in d["iterationId"].dropna()})
+    try:
+        p = _requete(f"""SELECT f.playerId, f.squadId, f.iterationId, f.position, f.pilier, f.percentile,
+                s.club_rating_transformed AS eff
+            FROM fait_pilier f JOIN fait_joueur_saison s USING (playerId, squadId, iterationId, position, archetype)
+            WHERE f.archetype = ? AND f.iterationId IN ({','.join(map(str, ids))})""",
+                     (archetype,), _base_courante())
+    except duckdb.Error:
+        return d
+    kn = k_piliers()
+    q = _quantiles_piliers(float(kn), _base_courante()) if kn and COEFS_PILIERS_NIVEAU else {}
+    for pil, g in p.groupby("pilier"):
+        coef, qq = _coef_pilier(archetype, pil), q.get((str(archetype), pil))
+        if not coef or qq is None:
+            continue
+        rang = np.interp(g["percentile"] + kn * coef * g["eff"], qq[0], _GRILLE_Q)
+        adj = np.round(np.interp(rang, _GRILLE_Q, qq[1]), 1)
+        p.loc[g.index, "percentile"] = np.where(g["percentile"].notna() & g["eff"].notna(), adj, g["percentile"])
+    cles = ["playerId", "squadId", "iterationId", "position"]
+    w = p.pivot_table(index=cles, columns="pilier", values="percentile", aggfunc="first")
+    w.columns = [f"pil_{c}" for c in w.columns]
+    return d.merge(w.reset_index(), on=cles, how="left")
 
 
 def _pct_contre(ref: pd.Series, v: pd.Series, sens: int) -> pd.Series:
@@ -6174,8 +6229,14 @@ def _choix_graphique() -> tuple[str, str, str, str, list]:
     noms = [t[0] for t in TG.THEMES] + [GRAPH_LIBRE]
     theme = st.pills("Thématique", noms, default=noms[0], key="gr_theme") or noms[0]
     if theme == GRAPH_LIBRE:
-        options = list(TG.METRIQUES)
-        lib = lambda k: f"{TG.METRIQUES[k]['groupe']} · {TG.METRIQUES[k]['lib']}"   # noqa: E731
+        # 07/12/2026 : seulement les mesures qui existent pour ce poste (piliers du poste, pivot = 9,
+        # SkillCorner si le fichier est la)
+        pil = set(piliers_du_poste(archetype))
+        options = [k for k, m in TG.METRIQUES.items()
+                   if not (m["source"] == "pilier" and m["calc"][4:] not in pil)
+                   and not (m["groupe"] == "Pivot aérien (9)" and archetype != "NINE")
+                   and not (m["source"] == "sc" and SCK_FICHIER is None)]
+        lib = lambda k: f"{tr(TG.METRIQUES[k]['groupe'])} · {tr(TG.METRIQUES[k]['lib'])}"   # noqa: E731
         c1, c2 = st.columns(2)
         x = c1.selectbox("Axe horizontal", options, index=options.index("po_passe"), format_func=lib, key="gr_x")
         y = c2.selectbox("Axe vertical", options, index=options.index("pd_passe"), format_func=lib, key="gr_y")
@@ -7061,7 +7122,9 @@ def _vue_jeunes() -> None:
     comps = sorted(ed["competition"].dropna().unique())
     choix_c = f2.multiselect("Compétitions", comps, default=comps, key="jn_comp")
     d0 = ed["date_debut"].min() or pd.Timestamp("2025-01-01").date()
-    d1 = ed["date_fin"].max() or pd.Timestamp.now().date()
+    # 07/12/2026 (Alex) : la periode va jusqu'a aujourd'hui (et non au dernier match en base), pour suivre un
+    # tournoi en cours ; la date du dernier match livre par Impect est affichee sous le tableau.
+    d1 = max(ed["date_fin"].max() or d0, pd.Timestamp.now().date())
     periode = f3.date_input("Période (tournois joués entre ces dates)", value=(d0, d1),
                             min_value=d0, max_value=d1, format="DD/MM/YYYY", key="jn_dates")
     g1, g2, g3 = st.columns(3)
@@ -7094,6 +7157,13 @@ def _vue_jeunes() -> None:
     st.caption("Score = performance au poste (ajustée selon l'adversaire de chaque match) + âge, sans "
                "ajustement de niveau. Références de score figées sur les championnats. "
                "👉 Clique sur une ligne : la fiche s'affiche en dessous.")
+    # Tournois en cours : jusqu'ou Impect a livre les matchs (base reconstruite chaque nuit)
+    _encours = ed[ed["iterationId"].isin(ids)
+                  & (ed["date_fin"] >= pd.Timestamp.now().date() - pd.Timedelta(days=30))]
+    if not _encours.empty:
+        st.caption("Dernier match livré par Impect : " + ", ".join(
+            f"{r.competition} {r.season} {r.date_fin:%d/%m}" for r in _encours.sort_values("date_fin").itertuples())
+                   + ". Les matchs suivants arrivent avec le cycle de nuit, dès qu'Impect les a traités.")
     ev = st.dataframe(
         v, hide_index=True, width="stretch", height=430, key=f"jn_tbl_{arch}_{tri}",
         on_select="rerun", selection_mode="single-row",

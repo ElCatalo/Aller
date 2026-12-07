@@ -74,7 +74,9 @@ KPI_BRUTS = (
     + [f"BALL_WIN_NUMBER_IN_PITCH_POSITION_{z}" for z in ("FINAL_THIRD", "OPPONENT_BOX")]
     # pressing
     + ["NUMBER_OF_PRESSES", "NUMBER_OF_PRESSES_BUILD_UP", "NUMBER_OF_PRESSES_BETWEEN_THE_LINES",
-       "NUMBER_OF_PRESSES_COUNTER_PRESS"]
+       "NUMBER_OF_PRESSES_COUNTER_PRESS",
+       # 07/12/2026 : intensité du pressing (récupérations dans la transition défensive = juste après la perte)
+       "BALL_WIN_NUMBER_AT_PHASE_DEFENSIVE_TRANSITION", "BALL_WIN_REMOVED_OPPONENTS_AT_PHASE_DEFENSIVE_TRANSITION"]
     # sécurité balle
     + ["BALL_LOSS_NUMBER", "CRITICAL_BALL_LOSS_NUMBER", "BALL_LOSS_REMOVED_TEAMMATES"]
 )
@@ -469,6 +471,41 @@ _m("pressing_lignes", "Pressing", "Pressings entre les lignes /90", "Pressures b
 _m("contre_pressing", "Pressing", "Contre-pressings /90", "Counter-pressures /90",
    lambda d: d["NUMBER_OF_PRESSES_COUNTER_PRESS"], "Pressing juste après la perte du ballon.",
    "Pressure right after losing the ball.")
+# 07/12/2026 (Alex) : intensité du pressing. Impect ne donne que des nombres de pressings, pas leur intensité
+# (vitesse, distance au porteur, durée) : on lit l'intensité par la part de contre-pressing et par ce qu'il
+# récupère juste après la perte ; l'intensité physique sans ballon vient de SkillCorner (plus bas).
+_m("part_contre_pressing", "Pressing", "Part de contre-pressing (%)", "Counter-pressing share (%)",
+   lambda d: _r(d["NUMBER_OF_PRESSES_COUNTER_PRESS"], d["NUMBER_OF_PRESSES"], 100),
+   "Part de ses pressings faits juste après la perte du ballon. À partir de 100 pressings sur la saison.",
+   "Share of his pressures made right after losing the ball. From 100 pressures in the season.",
+   unite="%", vol=lambda d: d["NUMBER_OF_PRESSES"], vmin=100, fmt=".1f")
+_m("recup_transition", "Pressing", "Récupérations juste après la perte /90", "Ball wins right after losing it /90",
+   lambda d: d["BALL_WIN_NUMBER_AT_PHASE_DEFENSIVE_TRANSITION"],
+   "Ballons qu'il récupère pendant la transition défensive (phase Impect), donc dans les secondes après la "
+   "perte : le contre-pressing qui aboutit.",
+   "Balls he wins during the defensive transition (Impect phase), i.e. in the seconds after losing the ball: "
+   "counter-pressing that pays off.")
+_m("recup_cp_100", "Pressing", "Récupérations après la perte pour 100 contre-pressings",
+   "Ball wins after losing it per 100 counter-pressures",
+   lambda d: _r(d["BALL_WIN_NUMBER_AT_PHASE_DEFENSIVE_TRANSITION"], d["NUMBER_OF_PRESSES_COUNTER_PRESS"], 100),
+   "Rendement de son contre-pressing (ratio de volumes : la récupération ne suit pas forcément son propre "
+   "pressing). À partir de 40 contre-pressings.",
+   "Yield of his counter-pressing (ratio of volumes: the ball win does not necessarily follow his own "
+   "pressure). From 40 counter-pressures.",
+   unite="", vol=lambda d: d["NUMBER_OF_PRESSES_COUNTER_PRESS"], vmin=40, fmt=".1f")
+_m("elim_transition", "Pressing", "Adversaires éliminés par ses récupérations après la perte /90",
+   "Opponents removed by his ball wins after losing it /90",
+   lambda d: d["BALL_WIN_REMOVED_OPPONENTS_AT_PHASE_DEFENSIVE_TRANSITION"],
+   "Adversaires mis hors jeu par ses récupérations en transition défensive : un contre-pressing haut et "
+   "agressif en élimine beaucoup.",
+   "Opponents taken out by his ball wins in defensive transition: a high, aggressive counter-press removes many.",
+   fmt=".2f")
+_m("recup_hautes_100", "Pressing", "Récupérations hautes pour 100 pressings", "High ball wins per 100 pressures",
+   lambda d: _r(_s(d, "BALL_WIN_NUMBER_IN_PITCH_POSITION_FINAL_THIRD",
+                   "BALL_WIN_NUMBER_IN_PITCH_POSITION_OPPONENT_BOX"), d["NUMBER_OF_PRESSES"], 100),
+   "Récupérations dans le dernier tiers rapportées à son volume de pressing. À partir de 100 pressings.",
+   "Ball wins in the final third relative to his pressing volume. From 100 pressures.",
+   unite="", vol=lambda d: d["NUMBER_OF_PRESSES"], vmin=100, fmt=".1f")
 
 # --- sécurité balle
 _m("touches", "Sécurité balle", "Touches de balle offensives /90", "Offensive touches /90",
@@ -511,6 +548,121 @@ _m("bypassed_vs_att", "Sous pression", "Adversaires éliminés vs attendu /90", 
 _m("entrees_surface", "Sous pression", "Entrées dans la surface /90", "Box entries /90", "entrees_surface_p90",
    source="vj")
 
+# 07/12/2026 (Alex) : percentiles des filtres « Progresse / Résiste / Élimine » de Tri & listes (pas des doublons
+# des valeurs brutes ci-dessus : percentiles du poste, ceux que lisent les listes).
+_m("pct_progresse", "Sous pression", "Progresse sous pression (percentile)", "Progresses under pressure (percentile)",
+   "pct_part_prog_fp", "Percentile du poste de la part de passes progressives sous forte pression (filtre "
+   "« Progresse » de Tri & listes).", "Position percentile of the share of progressive passes under high pressure "
+   "(« Progresses » filter of Sort & lists).", unite="", source="vj", fmt=".0f")
+_m("pct_resiste", "Sous pression", "Résiste à la pression (percentile)", "Resists pressure (percentile)",
+   "pct_reussite_fp_vs_attendu_100", "Percentile du poste de la réussite sous forte pression vs attendu (filtre "
+   "« Résiste »).", "Position percentile of success under high pressure vs expected (« Resists » filter).",
+   unite="", source="vj", fmt=".0f")
+_m("pct_elimine", "Sous pression", "Élimine sous pression (percentile)", "Bypasses under pressure (percentile)",
+   "pct_bypassed_vs_attendu_p90", "Percentile du poste des adversaires éliminés vs attendu (filtre « Élimine »).",
+   "Position percentile of opponents bypassed vs expected (« Bypasses » filter).", unite="", source="vj", fmt=".0f")
+
+# --- scores maison (07/12/2026, Alex) : lectures du Score, piliers, pivot aérien, CPA, physique SkillCorner
+_m("qualite", "Scores", "Qualité actuelle", "Current quality", "qualite",
+   "Performance traduite au niveau de la JPL, sans l'âge.", "Performance translated to JPL level, without age.",
+   unite="", source="vj", fmt=".1f")
+_m("performance", "Scores", "Performance (avant niveau et âge)", "Performance (before level and age)", "performance",
+   "Performance au poste, ajustée selon l'adversaire, avant les ajustements de niveau du club et d'âge.",
+   "Performance at the position, opponent-adjusted, before club-level and age adjustments.",
+   unite="", source="vj", fmt=".1f")
+
+# Piliers du Score : percentile du joueur à son poste, ajusté au niveau du club comme dans la fiche.
+# source « pilier » : colonne pil_<pilier> ajoutée par app.py (table fait_pilier). Seuls les piliers du poste
+# choisi sont proposés.
+PILIERS = {
+    "progression_passe": ("Progression par la passe", "Progression by passing"),
+    "progression_dribble": ("Progression balle au pied", "Progression by carrying"),
+    "creation": ("Création", "Chance creation"),
+    "reception_btl": ("Réception entre les lignes", "Receiving between the lines"),
+    "reception_box": ("Réception dans la surface", "Receiving in the box"),
+    "reception_profondeur": ("Réception en profondeur", "Receiving in behind"),
+    "reception_large": ("Réception profondeur/large", "Receiving in behind/wide"),
+    "centre": ("Centre", "Crossing"),
+    "finition": ("Finition", "Finishing"),
+    "dernier_tiers": ("Dernier tiers", "Final third"),
+    "interventions": ("Interventions", "Defensive actions"),
+    "recuperation": ("Récupération", "Ball recovery"),
+    "positionnement": ("Positionnement défensif", "Defensive positioning"),
+    "pressing": ("Pressing", "Pressing"),
+    "aerien_defensif": ("Aérien défensif", "Defensive aerial"),
+    "aerien_offensif": ("Aérien offensif", "Offensive aerial"),
+    "securite_balle": ("Sécurité balle", "Ball security"),
+    "arrets": ("Arrêts", "Shot stopping"),
+    "sorties_profondeur": ("Sorties dans la profondeur", "Sweeping"),
+    "jeu_aerien": ("Jeu aérien (gardien)", "Aerial play (goalkeeper)"),
+    "construction": ("Construction", "Build-up"),
+    "relance_longue": ("Relance longue", "Long distribution"),
+}
+for _p, (_fr, _en) in PILIERS.items():
+    _m(f"pil_{_p}", "Piliers du Score", f"Pilier {_fr} (percentile)", f"Pillar {_en} (percentile)", f"pil_{_p}",
+       "Percentile du joueur à son poste sur ce pilier, ajusté au niveau du club comme dans la fiche.",
+       "Player percentile at his position on this pillar, adjusted for club level as in the player card.",
+       unite="", source="pilier", fmt=".0f")
+
+# Pivot aérien des 9 (Pivot_Aerien_Nine) : colonnes de v_joueurs, avant-centres seulement.
+PIVOT = [("pivot_score", "Score pivot aérien", "Aerial target score",
+          "Score du pivot aérien (duel, conservation, précision, progression, danger, volume).",
+          "Aerial target score (duel, retention, accuracy, progression, danger, volume).", ".1f"),
+         ("pct_pivot_duel", "Pivot : duel gagné (percentile)", "Target: duel won (percentile)", "", "", ".0f"),
+         ("pct_pivot_contact", "Pivot : 1er contact (percentile)", "Target: first contact (percentile)", "", "",
+          ".0f"),
+         ("pct_pivot_conservation", "Pivot : conservation (percentile)", "Target: retention (percentile)", "", "",
+          ".0f"),
+         ("pct_pivot_precision", "Pivot : précision de la remise (percentile)",
+          "Target: lay-off accuracy (percentile)", "", "", ".0f"),
+         ("pct_pivot_progression", "Pivot : progression (percentile)", "Target: progression (percentile)", "", "",
+          ".0f"),
+         ("pct_pivot_danger", "Pivot : danger créé (percentile)", "Target: danger created (percentile)", "", "",
+          ".0f"),
+         ("pct_pivot_volume", "Pivot : volume de ballons (percentile)", "Target: volume of balls (percentile)",
+          "", "", ".0f")]
+for _c, _fr, _en, _a, _ae, _f in PIVOT:
+    _m(_c, "Pivot aérien (9)", _fr, _en, _c, _a, _ae, unite="", source="vj", fmt=_f)
+
+# Piliers CPA (CPA_Joueurs, carrière entière, indicatifs) : score 0-100 et nombre de ballons derrière.
+CPA = [("cpa_centreur", "CPA : centreur", "Set pieces: crosser", "centres tirés", "crosses taken"),
+       ("cpa_receveur", "CPA : receveur (global)", "Set pieces: receiver (overall)", "ballons", "balls"),
+       ("cpa_rec_off", "CPA : receveur offensif", "Set pieces: attacking receiver", "ballons", "balls"),
+       ("cpa_rec_def", "CPA : receveur défensif", "Set pieces: defensive receiver", "ballons", "balls"),
+       ("cpa_cfd", "CPA : coup franc direct", "Set pieces: direct free kick", "coups francs", "free kicks")]
+for _c, _fr, _en, _n, _ne in CPA:
+    _m(_c, "Coups de pied arrêtés", _fr, _en, f"{_c}_score",
+       f"Score CPA indicatif (carrière entière). À partir de 10 {_n}." if _c != "cpa_receveur" else
+       "Score CPA indicatif (carrière entière), offensif et défensif combinés.",
+       f"Indicative set-piece score (whole career). From 10 {_ne}." if _c != "cpa_receveur" else
+       "Indicative set-piece score (whole career), attacking and defensive combined.",
+       unite="", source="vj", fmt=".1f",
+       vol=(None if _c == "cpa_receveur" else f"{_c}_n"), vmin=(0 if _c == "cpa_receveur" else 10))
+
+# Physique SkillCorner (championnats couverts par l'abonnement seulement) : source « sc », colonne du fichier
+# skillcorner_joueurs.parquet, jointe par app.py sur le joueur et la saison (sc_<colonne>).
+SKILLCORNER = [
+    ("v_otip_hi30", "Haute intensité sans ballon (m / 30 min)", "High intensity out of possession (m / 30 min)",
+     "Distance à haute intensité quand l'adversaire a le ballon, pour 30 minutes de possession adverse "
+     "(SkillCorner) : l'intensité physique du pressing.",
+     "High-intensity distance when the opponent has the ball, per 30 minutes of opponent possession "
+     "(SkillCorner): the physical intensity of pressing.", ".0f"),
+    ("v_otip_n_hi30", "Efforts haute intensité sans ballon / 30 min", "High-intensity efforts out of possession / 30 min",
+     "Nombre d'efforts à haute intensité pour 30 minutes de possession adverse (SkillCorner).",
+     "Number of high-intensity efforts per 30 minutes of opponent possession (SkillCorner).", ".1f"),
+    ("v_mpm_otip", "Mètres par minute sans ballon", "Metres per minute out of possession",
+     "Distance par minute quand l'adversaire a le ballon (SkillCorner).",
+     "Distance per minute when the opponent has the ball (SkillCorner).", ".0f"),
+    ("s_sans", "Score physique sans ballon (SC)", "Physical score out of possession (SC)",
+     "Score SkillCorner 0-100 : centile dans son championnat.",
+     "SkillCorner score 0-100: percentile within his league.", ".0f"),
+    ("s_intensite", "Score physique intensité (SC)", "Physical intensity score (SC)",
+     "Score SkillCorner 0-100 : centile dans son championnat.",
+     "SkillCorner score 0-100: percentile within his league.", ".0f"),
+]
+for _c, _fr, _en, _a, _ae, _f in SKILLCORNER:
+    _m(f"sc_{_c}", "Physique (SkillCorner)", _fr, _en, f"sc_{_c}", _a, _ae, unite="", source="sc", fmt=_f)
+
 # --- repères (v_joueurs)
 # (noms des colonnes tels que les rend CHAMPS dans app.py : age, score = lecture choisie, minutes)
 _m("age", "Repères", "Âge", "Age", "age", unite="", source="vj", sens=-1, fmt=".1f")
@@ -518,7 +670,10 @@ _m("score", "Repères", "Score", "Score", "score", unite="", source="vj", fmt=".
 _m("minutes", "Repères", "Minutes jouées", "Minutes played", "minutes", unite="", source="vj", fmt=".0f")
 _m("taille", "Repères", "Taille (cm)", "Height (cm)", "taille_cm", unite="", source="vj", fmt=".0f")
 
-COLONNES_VJ = sorted({m["calc"] for m in METRIQUES.values() if m["source"] == "vj"})
+COLONNES_VJ = sorted({m["calc"] for m in METRIQUES.values() if m["source"] == "vj"}
+                     | {m["vol"] for m in METRIQUES.values() if m["source"] == "vj" and isinstance(m["vol"], str)})
+# colonnes de skillcorner_joueurs.parquet (rendues sc_<colonne> par app.py)
+COLONNES_SC = sorted(m["calc"][3:] for m in METRIQUES.values() if m["source"] == "sc")
 
 # ------------------------------------------------------------------ graphiques préfaits
 # (titre, titre EN, question, question EN, axe X, axe Y)
@@ -681,6 +836,21 @@ THEMES: list[tuple[str, str, list[tuple]]] = [
         ("Contre-pressing", "Counter-pressing",
          "À droite : il presse dès la perte. En haut : il récupère beaucoup de ballons.",
          "Right: he presses right after losing the ball. Top: he wins the ball a lot.", "contre_pressing", "recups"),
+        # 07/12/2026 (Alex) : intensité du pressing
+        ("Intensité du contre-pressing", "Counter-pressing intensity",
+         "À droite : une grande part de ses pressings suit la perte. En haut : il récupère souvent le ballon "
+         "juste après la perte.",
+         "Right: a large share of his pressures follow a ball loss. Top: he often wins the ball back right after "
+         "losing it.", "part_contre_pressing", "recup_transition"),
+        ("Contre-pressing : volume et rendement", "Counter-pressing: volume and yield",
+         "À droite : il contre-presse beaucoup. En haut : ses contre-pressings débouchent sur des récupérations.",
+         "Right: he counter-presses a lot. Top: his counter-pressing leads to ball wins.",
+         "contre_pressing", "recup_cp_100"),
+        ("Pressing et intensité physique", "Pressing and physical intensity",
+         "À droite : il presse beaucoup (Impect). En haut : il court beaucoup à haute intensité sans le ballon "
+         "(SkillCorner, championnats couverts seulement).",
+         "Right: he presses a lot (Impect). Top: he covers a lot of high-intensity distance out of possession "
+         "(SkillCorner, covered leagues only).", "pressing", "sc_v_otip_hi30"),
     ]),
     ("Sécurité balle", "Ball security", [
         ("Volume et pertes", "Volume and losses",
@@ -715,15 +885,18 @@ THEMES: list[tuple[str, str, list[tuple]]] = [
 ]
 
 GROUPES = ["Passe", "Progression", "Création", "Réception", "Conduite", "Tir", "Interventions", "Pressing",
-           "Sécurité balle", "Sous pression", "Repères"]
+           "Sécurité balle", "Sous pression", "Scores", "Piliers du Score", "Pivot aérien (9)",
+           "Coups de pied arrêtés", "Physique (SkillCorner)", "Repères"]
 GROUPES_EN = dict(zip(GROUPES, ["Passing", "Progression", "Chance creation", "Receiving", "Carrying", "Shooting",
-                                "Defending", "Pressing", "Ball security", "Under pressure", "Reference"]))
+                                "Defending", "Pressing", "Ball security", "Under pressure", "Scores",
+                                "Score pillars", "Aerial target (9)", "Set pieces", "Physical (SkillCorner)",
+                                "Reference"]))
 
 
 def calculer(d: pd.DataFrame, cle: str) -> pd.Series:
     """Valeur d'une métrique pour chaque ligne (NaN si la donnée manque)."""
     m = METRIQUES[cle]
-    if m["source"] == "vj":
+    if m["source"] != "kpi":           # vj, pilier, sc : colonne toute prête
         return pd.to_numeric(d[m["calc"]], errors="coerce") if m["calc"] in d.columns else \
             pd.Series(np.nan, index=d.index)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -731,9 +904,14 @@ def calculer(d: pd.DataFrame, cle: str) -> pd.Series:
 
 
 def volume(d: pd.DataFrame, cle: str) -> pd.Series | None:
-    """Nombre de tentatives sur la saison derrière un ratio (taux /90 x minutes), ou None."""
+    """Nombre de tentatives derrière un ratio, ou None : KPI = taux /90 x minutes ; autre source = colonne
+    de comptage nommée dans vol (ex. cpa_centreur_n)."""
     m = METRIQUES[cle]
-    if m["vol"] is None or m["source"] != "kpi":
+    if m["vol"] is None:
+        return None
+    if isinstance(m["vol"], str):
+        return pd.to_numeric(d[m["vol"]], errors="coerce") if m["vol"] in d.columns else None
+    if m["source"] != "kpi":
         return None
     return m["vol"](d) * d["minutes_kpi"] / 90
 
