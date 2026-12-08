@@ -1370,7 +1370,9 @@
 "Part du poids total réellement mesurée pour ce joueur : sans données de pression, la comparaison repose sur les autres blocs.": "Share of the total weight actually measured for this player: without pressure data, the comparison relies on the other blocks.",
 "Niveau club": "Club level",
 "**Similarité** : 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard. Elle dit que deux joueurs se ressemblent, pas que l'un vaut l'autre. 👉 Coche une ligne pour ouvrir sa fiche.": "**Similarity**: 100 = identical, 50 = as close as two random players of the position. It says two players are alike, not that one is worth the other. 👉 Tick a row to open his card.",
-"Les joueurs du même poste qui lui ressemblent le plus, d'abord sur ses qualités (ses meilleurs piliers), en tenant compte du niveau du club.": "Players in the same position who resemble him most, first on his qualities (his best pillars), taking club level into account."
+"Les joueurs du même poste qui lui ressemblent le plus, d'abord sur ses qualités (ses meilleurs piliers), en tenant compte du niveau du club.": "Players in the same position who resemble him most, first on his qualities (his best pillars), taking club level into account.",
+"Qualités strictes": "Strict qualities",
+"Ses qualités : chaque pilier compte d'autant plus qu'il y est fort (un P90 pèse environ 80 fois un P30) ; un pilier où seul l'autre joueur est fort compte un peu, pour qu'un spécialiste trouve des spécialistes et un joueur complet des joueurs complets. Qualités strictes : seules ses qualités comptent, au plus près, même si l'autre joueur est fort ailleurs. Profil complet : tous les piliers comptent autant.": "His qualities: each pillar counts more the stronger he is in it (a P90 weighs about 80 times a P30); a pillar where only the other player is strong counts a little, so that a specialist finds specialists and a complete player finds complete players. Strict qualities: only his qualities count, as closely as possible, even if the other player is strong elsewhere. Full profile: all pillars count equally."
 },
 "f": [
 [

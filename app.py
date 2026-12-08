@@ -3600,10 +3600,22 @@ def _bloc_heatmap(h: dict, cle: str, alertes: list[str] | None = None, libelle: 
 # joueurs du meme poste qui ressemblent le plus a celui de la fiche, d'abord sur
 # SES QUALITES, en tenant compte du niveau du club. Cinq blocs, chacun mesure
 # par une distance, puis ponderes :
-#   piliers         percentiles des piliers du poste. Mode « Ses qualités » (defaut) :
-#                   chaque pilier pese 0,2 + percentile du joueur de la fiche / 100,
-#                   ses points forts comptent ~3 fois plus que ses points faibles.
-#                   Mode « Profil complet » : tous les piliers a egalite.
+#   piliers         percentiles des piliers du poste, trois modes (V3, 08/12/2026,
+#                   etude Etude_Similarite_Joueurs/) -- pX = joueur de la fiche,
+#                   pY = joueur compare, en percentile / 100 :
+#                   « Ses qualités » (defaut) : w = pX^4 + lam * pY^4, avec
+#                     lam = 1 - moyenne des piliers de X. Un pilier compte s'il est
+#                     fort chez X (P90 pese ~80 fois un P30), un peu s'il n'est fort
+#                     que chez Y (sinon les joueurs complets envahissent les voisins
+#                     d'un specialiste), presque pas sinon. lam s'adapte : ~0,55
+#                     pour un specialiste, ~0,2 pour un complet. Mesure sur 2 350
+#                     cibles : bat l'ancienne ponderation (0,2 + pX) sur les 8 postes
+#                     (ecart sur ses qualites, voisins du meme type) ; pas de gain
+#                     hors echantillon.
+#                   « Qualités strictes » : w = pX^3, ses qualites seules (voisins
+#                     les plus proches sur ses qualites, mais un specialiste attire
+#                     des joueurs complets : 14 % d'intrus).
+#                   « Profil complet » : tous les piliers a egalite.
 #   profils         correspondances aux profils RCSC (expliquees a 51-97 % par
 #                   les piliers : poids faible)
 #   club            niveau du club (club_rating_transformed, celui de la V10) :
@@ -3631,24 +3643,30 @@ SIM_MINUTES_PLEINES, SIM_MATCHS_PLEINS = 900, 10
 SIM_CLE = ["playerId", "squadId", "iterationId", "position"]
 SIM_PRESSION = ["pct_part_prog_fp", "pct_reussite_fp_vs_attendu_100", "pct_bypassed_vs_attendu_p90",
                 "pct_pression_passe", "ambition"]
-SIM_MODES = ("Ses qualités", "Profil complet")
+SIM_MODES = ("Ses qualités", "Qualités strictes", "Profil complet")
+SIM_SOURCE_PILIERS = {"Ses qualités": "piliers_o", "Qualités strictes": "piliers_s", "Profil complet": "piliers"}
 SIM_CLUB = ("Dans la similarité", "En filtre", "Ignoré")
 
 
 def _sim_distances(d: dict, i: int) -> dict[str, np.ndarray]:
     """Distance de chaque joueur du poste au joueur d'indice i, bloc par bloc
     (NaN quand le bloc n'est pas mesure pour l'un des deux). Deux versions des
-    piliers : « piliers » a egalite, « piliers_q » ponderes par les qualites
-    du joueur i (0,2 + son percentile / 100)."""
+    piliers (cf. SIM_SOURCE_PILIERS) : « piliers » a egalite, « piliers_o »
+    modele O (pX^4 + lam pY^4), « piliers_s » qualites strictes (pX^3).
+    w : poids par pilier (vecteur) ou par joueur et par pilier (matrice)."""
     def rms(m: np.ndarray, w: np.ndarray | None = None) -> np.ndarray:
         e = (m - m[i]) ** 2
         w = np.ones(m.shape[1]) if w is None else w
         ok = ~np.isnan(e)
-        den = (ok * w).sum(axis=1)
+        w = np.where(ok, w, 0.0)
+        den = w.sum(axis=1)
         with np.errstate(invalid="ignore", divide="ignore"):
-            return np.sqrt(np.where(ok, e, 0.0).dot(w) / np.where(den > 0, den, np.nan))
-    forces = 0.2 + np.nan_to_num(d["piliers"][i], nan=50.0) / 100
-    return {"piliers": rms(d["piliers"]), "piliers_q": rms(d["piliers"], forces),
+            return np.sqrt((np.where(ok, e, 0.0) * w).sum(axis=1) / np.where(den > 0, den, np.nan))
+    P = d["piliers"]
+    px = np.nan_to_num(P[i], nan=0.0) / 100                  # pilier non mesure chez X : poids nul
+    py = np.nan_to_num(P, nan=0.0) / 100
+    lam = 1 - (np.nanmean(P[i]) / 100 if np.isfinite(P[i]).any() else 0.5)
+    return {"piliers": rms(P), "piliers_o": rms(P, px ** 4 + lam * py ** 4), "piliers_s": rms(P, px ** 3),
             "profils": rms(d["profils"]), "club": np.abs(d["club"] - d["club"][i]),
             "pression": rms(d["pression"]), "pression_ligue": rms(d["pression_ligue"])}
 
@@ -3716,7 +3734,7 @@ def donnees_similarite(arch: str, poids: tuple = POIDS_DEFAUT) -> dict:
     return d
 
 
-def profils_similaires(cle: tuple, poids: tuple = POIDS_DEFAUT, qualites: bool = True,
+def profils_similaires(cle: tuple, poids: tuple = POIDS_DEFAUT, mode_piliers: str = SIM_MODES[0],
                        club_dans_sim: bool = True) -> tuple[pd.DataFrame, dict]:
     """Toutes les saisons des joueurs du meme poste (sans dedoublonner : les
     filtres de la fiche passent d'abord), avec leur similarite au joueur de la
@@ -3736,7 +3754,7 @@ def profils_similaires(cle: tuple, poids: tuple = POIDS_DEFAUT, qualites: bool =
         poids_blocs["club"] = 0.0
     somme, poids_dispo = np.zeros(len(j)), np.zeros(len(j))
     for bloc, w in poids_blocs.items():
-        source = "piliers_q" if (bloc == "piliers" and qualites) else bloc
+        source = SIM_SOURCE_PILIERS.get(mode_piliers, "piliers_o") if bloc == "piliers" else bloc
         ech = d["echelles"].get(source)
         if not ech or np.isnan(ech):
             continue
@@ -3780,15 +3798,18 @@ def section_similaires(j, cle: tuple) -> None:
     """Resultat du bouton « Trouver des profils similaires »."""
     arch = cle[4]
     st.markdown(f"#### 🔎 Profils similaires à {j.nom}")
-    g1, g2, g3 = st.columns([1.3, 1.8, 2])
+    g1, g2, g3 = st.columns([2.2, 1.8, 1.5])
     mode = g1.radio("Ressemblance", SIM_MODES, key=f"sim_mode_{cle}", horizontal=True,
-                    help="Ses qualités : ses points forts pèsent environ 3 fois plus que ses points faibles. "
-                         "Profil complet : tous les piliers comptent autant.")
+                    help="Ses qualités : chaque pilier compte d'autant plus qu'il y est fort (un P90 pèse "
+                         "environ 80 fois un P30) ; un pilier où seul l'autre joueur est fort compte un peu, "
+                         "pour qu'un spécialiste trouve des spécialistes et un joueur complet des joueurs "
+                         "complets. Qualités strictes : seules ses qualités comptent, au plus près, même si "
+                         "l'autre joueur est fort ailleurs. Profil complet : tous les piliers comptent autant.")
     mode_club = g2.radio("Niveau du club", SIM_CLUB, key=f"sim_club_{cle}", horizontal=True,
                          help="Dans la similarité : un club de niveau proche rapproche les deux joueurs "
                               "(20 % du total). En filtre : seuls les clubs de la fourchette choisie restent. "
                               "Ignoré : le niveau du club ne compte pas.")
-    sim, meta = profils_similaires(cle, cle_donnees(), mode == SIM_MODES[0], mode_club == SIM_CLUB[0])
+    sim, meta = profils_similaires(cle, cle_donnees(), mode, mode_club == SIM_CLUB[0])
     if sim.empty:
         st.caption("Comparaison impossible : les piliers de ce joueur ne sont pas mesurés.")
         return
