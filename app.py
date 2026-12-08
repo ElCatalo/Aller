@@ -869,7 +869,11 @@ def _requete(sql: str, params: tuple = (), base: str = "principale") -> pd.DataF
 # Non concerne : la Qualite actuelle. Elle n'a pas d'ajustement d'age, et sa
 # traduction au niveau JPL est une pente MESUREE sur les transferts, pas un poids
 # choisi -- la multiplier n'aurait pas de sens.
-POIDS_DEFAUT = (1.0, 1.0)      # (age, niveau), multiplicateurs des ajustements de la V10
+POIDS_BASE = (1.0, 1.0)        # (age, niveau) tels que stockes dans la base (V10) : rien a recalculer
+# 08/12/2026 (Alex) : niveau du club a 80 % par defaut. Les transferts mesurent un poids de 31-38 % ;
+# 80 % garde une marge de prudence et, avec les piliers x2, rend la fiche coherente avec le Score
+# (Etude_Piliers_Niveau/06d). La base et les artefacts restent a 100 % : a 80 %, l'app recalcule a la volee.
+POIDS_DEFAUT = (1.0, 0.8)      # (age, niveau) du reglage par defaut de l'app
 
 
 def voisins_actifs() -> bool:
@@ -886,7 +890,7 @@ def cle_donnees() -> tuple:
 def poids_courants() -> tuple[float, float]:
     """(k_age, k_niveau) regles dans la barre laterale, pour cette session."""
     return (st.session_state.get("poids_age", 100) / 100,
-            st.session_state.get("poids_niveau", 100) / 100)
+            st.session_state.get("poids_niveau", round(POIDS_DEFAUT[1] * 100)) / 100)
 
 
 # ------------------------------------------------ piliers ajustes au niveau du club
@@ -970,9 +974,15 @@ def _cle_norm(c) -> tuple:
     return (int(c[0]), int(c[1]), int(c[2]), str(c[3]), str(c[4]))
 
 
+MULT_PILIERS_NIVEAU = 2.5
+
+
 def k_piliers() -> float:
-    """Poids applique aux piliers : celui du niveau du club (barre laterale)."""
-    return poids_courants()[1]
+    """Multiplicateur des coefficients de piliers : MULT_PILIERS_NIVEAU x poids du niveau du club (barre laterale).
+    08/12/2026 : 2,5 x le curseur, soit x2 au defaut de 80 %. A score egal, la moyenne des piliers ne depend
+    alors presque plus du niveau (-0,15 pt par +0,1 de rating a 80 %, -0,49 a 120 %, contre -1,26 avant) ;
+    la coherence parfaite demanderait x3,9 a 120 %, trop loin des metriques brutes (Etude_Piliers_Niveau/06e)."""
+    return MULT_PILIERS_NIVEAU * poids_courants()[1]
 
 
 def ajuster_piliers(df: pd.DataFrame, cles) -> pd.DataFrame:
@@ -1104,7 +1114,7 @@ def sql_sans_voisins(sql: str) -> str:
 
 def requete(sql: str, params: tuple = ()) -> pd.DataFrame:
     poids = poids_courants()
-    if poids != POIDS_DEFAUT:
+    if poids != POIDS_BASE:
         sql = sql_pondere(sql, *poids)
     # Apres la ponderation : ses rangs recalcules portent alors sur la vue filtree.
     if globals().get("VOISINS_DISPO") and not voisins_actifs():
@@ -1513,7 +1523,8 @@ POIDS_MODIFIES = (K_AGE, K_NIVEAU) != POIDS_DEFAUT
 
 
 def _poids_origine() -> None:
-    st.session_state["poids_age"] = st.session_state["poids_niveau"] = 100
+    st.session_state["poids_age"] = round(POIDS_DEFAUT[0] * 100)
+    st.session_state["poids_niveau"] = round(POIDS_DEFAUT[1] * 100)
 
 
 with st.sidebar.expander("⚖️ Poids de l'âge et du niveau" + (" · modifiés" if POIDS_MODIFIES else ""),
@@ -1521,15 +1532,13 @@ with st.sidebar.expander("⚖️ Poids de l'âge et du niveau" + (" · modifiés
     # Valeurs posees dans la session avant la creation des curseurs (et non en
     # valeur par defaut du widget) : le bouton de retour les modifie par la session.
     st.session_state.setdefault("poids_age", 100)
-    st.session_state.setdefault("poids_niveau", 100)
+    st.session_state.setdefault("poids_niveau", round(POIDS_DEFAUT[1] * 100))
     st.slider("Poids de l'âge", 0, 200, step=10, format="%d %%", key="poids_age",
               help="100 % = réglage d'origine. 0 % = l'âge ne compte plus dans le Score. "
                    "200 % = un joueur jeune est deux fois plus avantagé, un joueur âgé deux fois "
                    "plus pénalisé.")
     st.slider("Poids du niveau du club", 0, 200, step=10, format="%d %%", key="poids_niveau",
-              help="100 % = réglage d'origine. 0 % = le niveau du club et de son championnat ne compte "
-                   "plus : le Score se rapproche de la performance pure. 200 % = l'écart entre gros et "
-                   "petits clubs est doublé.")
+              help="80 % = réglage par défaut depuis le 08/12/2026 (100 % = ancien réglage, celui de la base et des artefacts). 0 % = le niveau du club et de son championnat ne compte plus : le Score se rapproche de la performance pure. Les piliers suivent le curseur (2,5 × le poids). Au-delà de 150 %, le niveau écrase les qualités du joueur : à utiliser comme un filtre.")
     _pente_age = float(PARAMS.get("age_pente", 1.6)) * K_AGE
     _plafond_age = float(PARAMS.get("age_plafond", 12)) * K_AGE
     _pente_niv = float(PARAMS.get("niveau_pente", 40)) * K_NIVEAU
@@ -4278,7 +4287,7 @@ def carte_joueur(j, extra=None) -> None:
         except AttributeError:
             pts = []
         if k_piliers() != 0 and COEFS_PILIERS_NIVEAU:
-            st.caption(tr(f"Percentiles ajustés au niveau du club (poids {k_piliers() * 100:.0f} %), "
+            st.caption(tr(f"Percentiles ajustés au niveau du club (poids {poids_courants()[1] * 100:.0f} %), "
                           "pilier par pilier ; métriques brutes."))
         detail_pilier(cle, arch, pts[0].get("y") if pts else None, ctx_pos)
 
