@@ -870,10 +870,9 @@ def _requete(sql: str, params: tuple = (), base: str = "principale") -> pd.DataF
 # traduction au niveau JPL est une pente MESUREE sur les transferts, pas un poids
 # choisi -- la multiplier n'aurait pas de sens.
 POIDS_BASE = (1.0, 1.0)        # (age, niveau) tels que stockes dans la base (V10) : rien a recalculer
-# 08/12/2026 (Alex) : niveau du club a 80 % par defaut. Les transferts mesurent un poids de 31-38 % ;
-# 80 % garde une marge de prudence et, avec les piliers x2, rend la fiche coherente avec le Score
-# (Etude_Piliers_Niveau/06d). La base et les artefacts restent a 100 % : a 80 %, l'app recalcule a la volee.
-POIDS_DEFAUT = (1.0, 0.8)      # (age, niveau) du reglage par defaut de l'app
+# 08/12/2026 : un essai a 80 % par defaut a ete abandonne le jour meme (petits clubs trop hauts dans le Score) ;
+# la coherence fiche / Score passe par la taxe de niveau des piliers (taxe_niveau_piliers).
+POIDS_DEFAUT = (1.0, 1.0)      # (age, niveau) du reglage par defaut de l'app
 
 
 def voisins_actifs() -> bool:
@@ -940,7 +939,7 @@ def _quantiles_piliers(kn: float, base: str) -> dict:
         return {}
     grille = "[" + ", ".join(f"{x:.4f}" for x in _GRILLE_Q) + "]"
     sql = f"""SELECT f.archetype, f.pilier,
-            quantile_cont(f.percentile + {kn!r} * cf.coef * s.club_rating_transformed, {grille}) AS qv,
+            quantile_cont(f.percentile + ({min(kn, 1.0)!r} * cf.coef + {taxe_niveau_piliers(kn)!r}) * s.club_rating_transformed, {grille}) AS qv,
             quantile_cont(f.percentile, {grille}) AS qp
         FROM fait_pilier f
         JOIN fait_joueur_saison s USING (playerId, squadId, iterationId, position, archetype)
@@ -974,15 +973,31 @@ def _cle_norm(c) -> tuple:
     return (int(c[0]), int(c[1]), int(c[2]), str(c[3]), str(c[4]))
 
 
-MULT_PILIERS_NIVEAU = 2.5
+# Taxe de niveau commune (08/12/2026, Etude_Piliers_Niveau/06h_calibrer_taxe.py) : points de percentile par point
+# de rating effectif, ajoutes a TOUS les piliers ajustes, en plus du coefficient mesure propre a chaque pilier.
+# Le Score retire 40 x k points par point de rating, les piliers mesures beaucoup moins : a Score egal, une fiche de
+# petit club restait plus haute. La taxe est calibree, pour chaque valeur du curseur, pour que la moyenne des piliers
+# a Score egal ne depende plus du niveau (methode exacte de l'app). Commune a tous les piliers, elle descend la fiche
+# entiere sans changer l'ordre des forces du joueur (profil conserve a 0,99 ; fidelite au brut 0,977 a 100 %).
+# Entre deux points : interpolation lineaire. A relancer (06h) si COEFS_PILIERS_NIVEAU change.
+TAXE_NIVEAU_PILIERS = {0.0: 0.0, 0.5: 4.8, 0.6: 7.0, 0.8: 11.8, 1.0: 16.8, 1.1: 20.0, 1.2: 23.2, 1.3: 26.5,
+                       1.5: 33.1, 1.75: 41.2, 2.0: 49.4}
+
+
+def taxe_niveau_piliers(kn: float) -> float:
+    xs = sorted(TAXE_NIVEAU_PILIERS)
+    return float(np.interp(kn, xs, [TAXE_NIVEAU_PILIERS[x] for x in xs]))
+
+
+def coef_niveau_effectif(coef: float, kn: float) -> float:
+    """Points de percentile par point de rating pour un pilier ajuste : min(k, 1) x coef mesure + taxe(k).
+    0 si le pilier n'a pas de coefficient (positionnement, arrets, centre : jamais ajustes)."""
+    return min(kn, 1.0) * coef + taxe_niveau_piliers(kn) if coef else 0.0
 
 
 def k_piliers() -> float:
-    """Multiplicateur des coefficients de piliers : MULT_PILIERS_NIVEAU x poids du niveau du club (barre laterale).
-    08/12/2026 : 2,5 x le curseur, soit x2 au defaut de 80 %. A score egal, la moyenne des piliers ne depend
-    alors presque plus du niveau (-0,15 pt par +0,1 de rating a 80 %, -0,49 a 120 %, contre -1,26 avant) ;
-    la coherence parfaite demanderait x3,9 a 120 %, trop loin des metriques brutes (Etude_Piliers_Niveau/06e)."""
-    return MULT_PILIERS_NIVEAU * poids_courants()[1]
+    """Poids du niveau du club (barre laterale), qui pilote aussi les piliers : 0 = piliers bruts."""
+    return poids_courants()[1]
 
 
 def ajuster_piliers(df: pd.DataFrame, cles) -> pd.DataFrame:
@@ -1005,7 +1020,7 @@ def ajuster_piliers(df: pd.DataFrame, cles) -> pd.DataFrame:
             ajuste.append(x)
             continue
         qv, qp = qq
-        rang = np.interp(float(x) + kn * coef * e, qv, _GRILLE_Q)
+        rang = np.interp(float(x) + coef_niveau_effectif(coef, kn) * e, qv, _GRILLE_Q)
         ajuste.append(round(float(np.interp(rang, _GRILLE_Q, qp)), 1))
     out["percentile"] = ajuste
     return out
@@ -1020,7 +1035,7 @@ def condition_pilier_ajuste(arch, pilier: str, seuil: float) -> tuple[str, float
     qv, qp = qq
     # percentile ajuste >= seuil  <=>  rang >= rang du seuil  <=>  valeur decalee >= quantile de meme rang
     borne = float(np.interp(np.interp(float(seuil), qp, _GRILLE_Q), _GRILLE_Q, qv))
-    return f"rq.percentile + {kn * coef!r} * v_joueurs.club_rating_transformed >= ?", borne
+    return f"rq.percentile + {coef_niveau_effectif(coef, kn)!r} * v_joueurs.club_rating_transformed >= ?", borne
 
 
 @st.cache_data(show_spinner=False)
@@ -1538,7 +1553,7 @@ with st.sidebar.expander("⚖️ Poids de l'âge et du niveau" + (" · modifiés
                    "200 % = un joueur jeune est deux fois plus avantagé, un joueur âgé deux fois "
                    "plus pénalisé.")
     st.slider("Poids du niveau du club", 0, 200, step=10, format="%d %%", key="poids_niveau",
-              help="80 % = réglage par défaut depuis le 08/12/2026 (100 % = ancien réglage, celui de la base et des artefacts). 0 % = le niveau du club et de son championnat ne compte plus : le Score se rapproche de la performance pure. Les piliers suivent le curseur (2,5 × le poids). Au-delà de 150 %, le niveau écrase les qualités du joueur : à utiliser comme un filtre.")
+              help="100 % = réglage d'origine. 0 % = le niveau du club et de son championnat ne compte plus : le Score se rapproche de la performance pure. Les piliers suivent le curseur : à Score égal, leur moyenne ne dépend pas du niveau du club. Au-delà de 150 %, le niveau écrase les qualités du joueur : à utiliser comme un filtre.")
     _pente_age = float(PARAMS.get("age_pente", 1.6)) * K_AGE
     _plafond_age = float(PARAMS.get("age_plafond", 12)) * K_AGE
     _pente_niv = float(PARAMS.get("niveau_pente", 40)) * K_NIVEAU
@@ -6157,7 +6172,7 @@ def _piliers_graphiques(d: pd.DataFrame) -> pd.DataFrame:
         coef, qq = _coef_pilier(archetype, pil), q.get((str(archetype), pil))
         if not coef or qq is None:
             continue
-        rang = np.interp(g["percentile"] + kn * coef * g["eff"], qq[0], _GRILLE_Q)
+        rang = np.interp(g["percentile"] + coef_niveau_effectif(coef, kn) * g["eff"], qq[0], _GRILLE_Q)
         adj = np.round(np.interp(rang, _GRILLE_Q, qq[1]), 1)
         p.loc[g.index, "percentile"] = np.where(g["percentile"].notna() & g["eff"].notna(), adj, g["percentile"])
     cles = ["playerId", "squadId", "iterationId", "position"]
