@@ -1353,7 +1353,23 @@
 "Piliers du Score": "Score pillars",
 "Pivot aérien (9)": "Aerial target (9)",
 "Coups de pied arrêtés": "Set pieces",
-"Physique (SkillCorner)": "Physical (SkillCorner)"
+"Physique (SkillCorner)": "Physical (SkillCorner)",
+"Ressemblance": "Resemblance",
+"Ses qualités": "His qualities",
+"Profil complet": "Full profile",
+"Ses qualités : ses points forts pèsent environ 3 fois plus que ses points faibles. Profil complet : tous les piliers comptent autant.": "His qualities: his strengths weigh about 3 times more than his weaknesses. Full profile: all pillars count equally.",
+"Dans la similarité": "In the similarity",
+"En filtre": "As a filter",
+"Ignoré": "Ignored",
+"Dans la similarité : un club de niveau proche rapproche les deux joueurs (20 % du total). En filtre : seuls les clubs de la fourchette choisie restent. Ignoré : le niveau du club ne compte pas.": "In the similarity: a club of similar level brings the two players closer (20% of the total). As a filter: only clubs within the chosen range remain. Ignored: club level does not count.",
+"Niveau du club (0-100)": "Club level (0-100)",
+"Niv. club": "Club lvl",
+"Plus gros écarts": "Largest gaps",
+"Blocs mesurés": "Blocks measured",
+"Part du poids total réellement mesurée pour ce joueur : sans données de pression, la comparaison repose sur les autres blocs.": "Share of the total weight actually measured for this player: without pressure data, the comparison relies on the other blocks.",
+"Niveau club": "Club level",
+"**Similarité** : 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard. Elle dit que deux joueurs se ressemblent, pas que l'un vaut l'autre. 👉 Coche une ligne pour ouvrir sa fiche.": "**Similarity**: 100 = identical, 50 = as close as two random players of the position. It says two players are alike, not that one is worth the other. 👉 Tick a row to open his card.",
+"Les joueurs du même poste qui lui ressemblent le plus, d'abord sur ses qualités (ses meilleurs piliers), en tenant compte du niveau du club.": "Players in the same position who resemble him most, first on his qualities (his best pillars), taking club level into account."
 },
 "f": [
 [
@@ -2111,6 +2127,26 @@
 [
 "Dernier match livré par Impect : {0}. Les matchs suivants arrivent avec le cycle de nuit, dès qu'Impect les a traités.",
 "Last match delivered by Impect: {0}. Later matches arrive with the nightly cycle, as soon as Impect has processed them."
+],
+[
+"Niveau du club de {0} : {1}. Même échelle que le niveau de club de la V10 (rating de club transformé, × 100).",
+"Club level of {0}: {1}. Same scale as the V10 club level (transformed club rating, × 100)."
+],
+[
+"Percentile du joueur proposé sur l'une des 3 meilleures qualités de {0} (P{1} chez lui).",
+"Percentile of the suggested player on one of {0}'s 3 best qualities (P{1} for him)."
+],
+[
+"Niveau du club (0-100, échelle de la V10). Club de {0} : {1}.",
+"Club level (0-100, V10 scale). {0}'s club: {1}."
+],
+[
+"Les deux piliers où il diffère le plus de {0}, en points de percentile : + = plus haut que lui, − = plus bas.",
+"The two pillars where he differs most from {0}, in percentile points: + = higher than him, − = lower."
+],
+[
+"Comparaison dans le pool **{0}**, toutes saisons ; un joueur n'apparaît qu'une fois, avec sa saison la plus ressemblante parmi celles qui passent les filtres. Poids : {1}.",
+"Comparison within the **{0}** pool, all seasons; a player appears only once, with his most similar season among those passing the filters. Weights: {1}."
 ]
 ],
 "r": [
