@@ -6224,6 +6224,26 @@ def _tableau_nuage(f: pd.DataFrame, x: str, y: str) -> pd.DataFrame:
     return t.loc[(px_ + (py_ if y != x else 0)).sort_values(ascending=False).index]
 
 
+def _axe_avec_recherche(col, label: str, options: list, defaut: str, lib, key: str) -> str:
+    """08/12/2026 : champ de recherche au-dessus de la liste d'un axe du graphique libre.
+    Recherche sans accents, tous les mots tapes doivent figurer dans le groupe ou le libelle (FR ou EN) ;
+    la liste deroulante ne propose plus que les metriques trouvees."""
+    q = col.text_input(label, key=f"{key}_q", placeholder="Rechercher une métrique (ex. duel, centre, xG)")
+    mots = _plier(q).split()
+    filtrees = options
+    if mots:
+        filtrees = [k for k in options
+                    if all(w in _plier(" ".join((TG.METRIQUES[k]["groupe"], TG.METRIQUES[k]["lib"],
+                                                 TG.METRIQUES[k]["en"]))) for w in mots)]
+        if not filtrees:
+            col.caption("Aucune métrique ne correspond : liste complète affichée.")
+            filtrees = options
+    # Valeur gardee si elle est encore dans la liste filtree, sinon premiere metrique trouvee
+    if st.session_state.get(key) not in filtrees:
+        st.session_state[key] = defaut if defaut in filtrees else filtrees[0]
+    return col.selectbox(label, filtrees, format_func=lib, key=key, label_visibility="collapsed")
+
+
 def _choix_graphique() -> tuple[str, str, str, str, list]:
     """Thematique, graphique prefait (ou axes libres). Renvoie titre, question, x, y, graphes du theme."""
     noms = [t[0] for t in TG.THEMES] + [GRAPH_LIBRE]
@@ -6238,8 +6258,8 @@ def _choix_graphique() -> tuple[str, str, str, str, list]:
                    and not (m["source"] == "sc" and SCK_FICHIER is None)]
         lib = lambda k: f"{tr(TG.METRIQUES[k]['groupe'])} · {tr(TG.METRIQUES[k]['lib'])}"   # noqa: E731
         c1, c2 = st.columns(2)
-        x = c1.selectbox("Axe horizontal", options, index=options.index("po_passe"), format_func=lib, key="gr_x")
-        y = c2.selectbox("Axe vertical", options, index=options.index("pd_passe"), format_func=lib, key="gr_y")
+        x = _axe_avec_recherche(c1, "Axe horizontal", options, "po_passe", lib, "gr_x")
+        y = _axe_avec_recherche(c2, "Axe vertical", options, "pd_passe", lib, "gr_y")
         return f"{tr(TG.METRIQUES[x]['lib'])} × {tr(TG.METRIQUES[y]['lib'])}", "", x, y, []
     graphes = next(g for t, _, g in TG.THEMES if t == theme)
     titres = [g[0] for g in graphes]

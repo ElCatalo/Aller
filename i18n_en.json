@@ -1241,6 +1241,8 @@
 "Graphique libre": "Free chart",
 "Axe horizontal": "Horizontal axis",
 "Axe vertical": "Vertical axis",
+"Rechercher une métrique (ex. duel, centre, xG)": "Search a metric (e.g. duel, cross, xG)",
+"Aucune métrique ne correspond : liste complète affichée.": "No metric matches: full list shown.",
 "Graphique": "Chart",
 "Réglages du graphique": "Chart settings",
 "Échelle": "Scale",
