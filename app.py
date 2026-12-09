@@ -6886,9 +6886,9 @@ FORMATION_4231 = [
     ("Soutien",   [("Ailier gauche", "LEFT_WINGER", 1),
                    ("Meneur", "ATTACKING_MIDFIELD", 1),
                    ("Ailier droit", "RIGHT_WINGER", 1)]),
-    ("Double pivot", [("Milieu", "DEFENSE_CENTRAL_MIDFIELD", 2)]),
+    ("Double pivot", [("Milieu central", "DEFENSE_CENTRAL_MIDFIELD", 2)]),
     ("Defense",   [("Latéral gauche", "LEFT_WINGBACK_DEFENDER", 1),
-                   ("Charnière", "CENTRAL_DEFENDER", 2),
+                   ("Défenseur central", "CENTRAL_DEFENDER", 2),
                    ("Latéral droit", "RIGHT_WINGBACK_DEFENDER", 1)]),
     ("But",       [("Gardien", "GOALKEEPER", 1)]),
 ]
@@ -6935,11 +6935,11 @@ def effectif_rcsc(saison_choisie: str, poids: tuple = POIDS_DEFAUT) -> pd.DataFr
     return princ.sort_values("minutes", ascending=False).reset_index(drop=True)
 
 
-def _carte_poste(col, titre: str, joueur, saison_choisie: str) -> None:
+def _carte_poste(col, titre: str, joueur, saison_choisie: str, num: int = 0) -> None:
     """Une case de l'equipe type. Sans joueur, la case reste visible et dit
     pourquoi -- une equipe type trouee est une information, pas un bug."""
     # 09/12/2026 : cle = classe CSS st-key-case_rcsc_* (case blanche par-dessus les lignes du terrain)
-    _k = "".join(c if c.isascii() and c.isalnum() else "_" for c in titre)
+    _k = "".join(c if c.isascii() and c.isalnum() else "_" for c in titre) + (f"_{num}" if num else "")
     with col.container(border=True, key=f"case_rcsc_{_k}"):
         st.markdown(f"<div class='rcsc-case'>{titre}</div>", unsafe_allow_html=True)
         if joueur is None:
@@ -7546,8 +7546,8 @@ with onglet_rcsc:
                                 if len(candidats) > k:
                                     j = candidats.iloc[k]
                                     pris.add(int(j.playerId))
-                                lbl = titre if places == 1 else f"{titre} {k + 1}"
-                                _carte_poste(cols[i], lbl, j, saison_rcsc)
+                                # 09/12/2026 (Alex) : meme intitule pour les deux cases d'un poste double
+                                _carte_poste(cols[i], titre, j, saison_rcsc, num=0 if places == 1 else k + 1)
                                 i += 1
 
                 # ---------------- archetypes par poste ----------------
