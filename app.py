@@ -3695,7 +3695,7 @@ def donnees_similarite(arch: str, poids: tuple = POIDS_DEFAUT) -> dict:
     j = requete(f"""SELECT v.playerId, v.squadId, v.iterationId, v.position, v.nom, v.club, v.competition,
                v.saison, v.pays, v.top5_europe, round(v.age_years, 1) AS age, v.minutes_jouees AS minutes,
                v.n_matches_oppw AS matchs, v.club_rating_transformed AS niveau_club,
-               v.profil_principal{champs_p}
+               v.profil_principal{champs_p}{", v.contrat_fin" if contrat_dispo() else ""}
         FROM v_joueurs v WHERE v.archetype = ?""", (arch,)).drop_duplicates(SIM_CLE).reset_index(drop=True)
     idx = pd.MultiIndex.from_frame(j[SIM_CLE])
     pil = requete("""SELECT playerId, squadId, iterationId, position, pilier, percentile
@@ -3870,6 +3870,27 @@ def section_similaires(j, cle: tuple) -> None:
     age_sim = f2.slider("Âge maximum", 16, 40, 40, key=f"sim_age_{cle}")
     min_sim = f3.slider("Minutes minimum", 400, 3000, 400, step=100, key=f"sim_min_{cle}")
     sans_top5 = f4.checkbox("Sans les 5 grands championnats", key=f"sim_top5_{cle}")
+    # 09/12/2026 (Alex) : memes filtres que la barre laterale et l'onglet Pression -- la MLS seule
+    # (MLS Next Pro et USL restent), championnats de jeunes (LIGUES_JEUNES), fin de contrat.
+    sans_mls = f4.checkbox("Exclure la MLS", key=f"sim_mls_{cle}")
+    sans_jeunes = f4.checkbox("Exclure les championnats de jeunes", key=f"sim_jeunes_{cle}",
+                              help="Retire les championnats réservés aux équipes de jeunes (U17 à U23, "
+                                   "Primavera, Premier League 2…).")
+    plage_sim, sans_date_sim, sans_dep_sim = (), False, False
+    if "contrat_fin" in sim:
+        h1, h2, h3 = st.columns([2, 2, 2])
+        _auj = pd.Timestamp.now().date()
+        plage_sim = h1.date_input(
+            "Fin de contrat entre", value=(), min_value=_auj.replace(year=_auj.year - 5),
+            max_value=_auj.replace(year=_auj.year + 10), format="DD/MM/YYYY", key=f"sim_contrat_{cle}",
+            help="Clique une première date puis une seconde : seuls restent les joueurs dont le contrat "
+                 "se termine entre les deux. Vide = pas de filtre.")
+        plage_sim = tuple(plage_sim) if isinstance(plage_sim, (tuple, list)) else (plage_sim,)
+        sans_date_sim = h2.checkbox("Garder aussi les joueurs sans date", key=f"sim_contrat_sans_{cle}",
+                                    disabled=len(plage_sim) != 2)
+        sans_dep_sim = h3.checkbox("Exclure les fins de contrat dépassées", key=f"sim_contrat_dep_{cle}")
+        if len(plage_sim) == 1:
+            h1.caption("Choisis la seconde date pour activer le filtre.")
     # 08/12/2026 : filtres AVANT de garder une saison par joueur (sinon un joueur
     # dont la saison la plus ressemblante est filtree disparaissait, meme si une
     # autre de ses saisons passait les filtres).
@@ -3879,13 +3900,26 @@ def section_similaires(j, cle: tuple) -> None:
         vue = vue[vue["saison"].isin(saisons_sim)]
     if sans_top5:
         vue = vue[~vue["top5_europe"].fillna(False).astype(bool)]
+    if sans_mls:
+        vue = vue[vue["competition"] != "Major League Soccer"]
+    if sans_jeunes:
+        vue = vue[~vue["competition"].isin(LIGUES_JEUNES)]
+    if "contrat_fin" in vue:
+        _fin = pd.to_datetime(vue["contrat_fin"], errors="coerce")
+        if len(plage_sim) == 2:
+            _d1, _d2 = (pd.Timestamp(x) for x in sorted(plage_sim))
+            vue = vue[_fin.between(_d1, _d2) | (_fin.isna() & sans_date_sim)]
+            _fin = _fin.loc[vue.index]
+        if sans_dep_sim:
+            vue = vue[_fin.isna() | (_fin >= pd.Timestamp.now().normalize())]
     if bornes is not None:
         vue = vue[vue["niv_club"].between(*bornes)]
     vue = vue.sort_values("similarite", ascending=False).drop_duplicates("playerId").reset_index(drop=True)
     # 09/12/2026 (Alex) : plus de plafond a 50 ; « Afficher plus » ajoute SIM_PAGE joueurs en bas.
     # Le compteur repart a SIM_PAGE des qu'un reglage change (signature des reglages).
     k_n, k_sig = f"sim_n_{cle}", f"sim_sig_{cle}"
-    sig = repr((mode, mode_club, bornes, saisons_sim, age_sim, min_sim, sans_top5))
+    sig = repr((mode, mode_club, bornes, saisons_sim, age_sim, min_sim, sans_top5, sans_mls, sans_jeunes,
+                plage_sim, sans_date_sim, sans_dep_sim))
     if st.session_state.get(k_sig) != sig or k_n not in st.session_state:
         st.session_state[k_sig], st.session_state[k_n] = sig, SIM_PAGE
     n_tot = len(vue)
@@ -3904,7 +3938,8 @@ def section_similaires(j, cle: tuple) -> None:
     ev = st.dataframe(
         vue, hide_index=True, width="stretch", height=min(640, 80 + 36 * len(vue)),
         key=f"sim_tbl_{cle}", on_select="rerun", selection_mode="single-row",
-        column_order=["nom", "club", "competition", "saison", "age", "minutes", "niv_club", "similarite",
+        column_order=["nom", "club", "competition", "saison", "age"]
+                     + (["contrat_fin"] if "contrat_fin" in vue else []) + ["minutes", "niv_club", "similarite",
                       "fiabilite"] + list(cfg_qualites) + ["ecarts"] + [f"sim_{b}" for b in blocs]
                      + ["blocs_mesures", "profil_principal"],
         column_config={
@@ -3916,6 +3951,7 @@ def section_similaires(j, cle: tuple) -> None:
                 "Fiabilité", format="%.0f %%",
                 help=f"Volume de jeu des DEUX joueurs : 100 % à partir de {SIM_MINUTES_PLEINES} minutes "
                      f"et {SIM_MATCHS_PLEINS} matchs chacun."),
+            "contrat_fin": st.column_config.DateColumn("Fin contrat", format="MM/YYYY"),
             "niv_club": st.column_config.NumberColumn(
                 "Niv. club", format="%.0f",
                 help=f"Niveau du club (0-100, échelle de la V10). Club de {j.nom} : {base}."),
@@ -3963,24 +3999,68 @@ def section_similaires(j, cle: tuple) -> None:
 
 
 # ---------------------------------------------- similarite a un joueur de reference
-# 09/12/2026 (Alex) : chaque TEN est compare a Romsaas, chaque NINE a Scheidler
-# (fiche, fiche resume, colonnes des listes). Meme calcul que le bouton « Trouver
-# des profils similaires » en mode « Ses qualités » (modele O), mais SANS le niveau du
-# club (09/12/2026, Alex) : ici on veut savoir si le joueur a le profil, pas le niveau ;
-# les autres blocs sont renormalises sur le poids restant. Reference = la saison la plus recente du
-# joueur a ce poste avec au moins SIM_MINUTES_PLEINES minutes (a defaut, sa saison
-# la plus jouee) : elle avance seule avec la saison.
-SIM_REF = {"TEN": (127942, "Romsaas"), "NINE": (49073, "Scheidler")}
+# 09/12/2026 (Alex) : chaque joueur du poste est compare au(x) joueur(s) de reference de
+# Charleroi (fiche, fiche resume, colonnes des listes et de la recherche). Meme calcul que le
+# bouton « Trouver des profils similaires » en mode « Ses qualités » (modele O), mais SANS le
+# niveau du club : ici on veut savoir si le joueur a le profil, pas le niveau ; les autres
+# blocs sont renormalises sur le poids restant. Reference = la saison la plus recente du
+# joueur a ce poste avec au moins SIM_MINUTES_PLEINES minutes (a defaut, sa saison la plus
+# jouee) : elle avance seule avec la saison.
+# 09/12/2026 (Alex, tous les postes) : une ou deux references par poste,
+# (playerId, nom affiche, suffixe des colonnes sim_<suffixe> / pct_sim_<suffixe>, libelle court).
+# SIX et EIGHT : les deux memes milieux (fusion DM/CM). WG : Mbemba, pas Pflucke.
+_REF_MILIEUX = [(159887, "Boukamir", "boukamir", "Boukamir"), (214758, "Khalifi", "khalifi", "Khalifi")]
+SIM_REF = {
+    "GK": [(103168, "Koné", "kone", "Koné")],
+    "CB": [(119423, "Keita", "keita", "Keita"), (51323, "Ousou", "ousou", "Ousou")],
+    "FB": [(13360, "Nzita", "nzita", "Nzita"), (43428, "Van den Kerkhof", "vdk", "VdK")],
+    "WG": [(131351, "Mbemba", "mbemba", "Mbemba")],
+    "SIX": _REF_MILIEUX,
+    "EIGHT": _REF_MILIEUX,
+    "TEN": [(127942, "Romsaas", "romsaas", "Romsaas")],
+    "NINE": [(49073, "Scheidler", "scheidler", "Scheidler")],
+}
+# Role du joueur de reference, pour les aides des colonnes (« Similarité avec X (le 10 de Charleroi) »).
+SIM_REF_ROLE = {"GK": "le gardien", "CB": "défenseur central", "FB": "latéral", "WG": "ailier",
+                "SIX": "milieu", "EIGHT": "milieu", "TEN": "le 10", "NINE": "le 9"}
+# Toutes les colonnes de reference, dans l'ordre des postes (une colonne absente du tableau est ignoree).
+SIM_REF_COLONNES = list(dict.fromkeys(c for refs in SIM_REF.values() for _, _, s, _ in refs
+                                      for c in (f"sim_{s}", f"pct_sim_{s}")))
+
+
+def refs_poste(arch: str) -> list[tuple]:
+    """Joueurs de reference du poste : [(playerId, nom, suffixe, libelle court)]."""
+    return SIM_REF.get(arch, [])
+
+
+def _cfg_sim_ref() -> dict:
+    """Configuration des colonnes Sim. <ref> / P. <ref> (une paire par reference)."""
+    par_suffixe = {}
+    for arch, refs in SIM_REF.items():
+        for _, nom, s, court in refs:
+            par_suffixe.setdefault(s, (nom, court, []))[2].append(arch)
+    cfg = {}
+    for s, (nom, court, archs) in par_suffixe.items():
+        postes = " ou ".join(archs)
+        cfg[f"sim_{s}"] = st.column_config.NumberColumn(
+            f"Sim. {court}", format="%.0f", width=70,
+            help=f"Similarité avec {nom} ({SIM_REF_ROLE[archs[0]]} de Charleroi), même calcul que « Trouver des "
+                 "profils similaires » : ses qualités d'abord, sans le niveau du club (le profil seul). "
+                 "100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard. Les scores "
+                 "au-dessus de 70 sont rares : lire aussi le percentile (colonne voisine).")
+        cfg[f"pct_sim_{s}"] = st.column_config.NumberColumn(
+            f"P. {court}", format="%.0f", width=62,
+            help=f"Percentile de la similarité avec {nom} parmi les {postes} (900 minutes et plus, toutes "
+                 f"saisons). P90 = plus proche de {nom} que 90 % des {postes}.")
+    return cfg
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def sim_reference(arch: str, poids: tuple = POIDS_DEFAUT) -> tuple[pd.DataFrame, str | None]:
-    """Similarite de chaque ligne du poste au joueur de reference (colonnes
-    SIM_CLE + saison + sim_ref) et la saison de reference."""
-    if arch not in SIM_REF:
-        return pd.DataFrame(), None
+def sim_reference(arch: str, pid_ref: int, poids: tuple = POIDS_DEFAUT) -> tuple[pd.DataFrame, str | None]:
+    """Similarite de chaque ligne du poste au joueur de reference pid_ref (colonnes
+    SIM_CLE + saison + sim_ref + pct_ref) et la saison de reference."""
     r = requete("""SELECT playerId, squadId, iterationId, position, saison, minutes_jouees AS minutes
-        FROM v_joueurs WHERE archetype = ? AND playerId = ?""", (arch, SIM_REF[arch][0]))
+        FROM v_joueurs WHERE archetype = ? AND playerId = ?""", (arch, int(pid_ref)))
     if r.empty:
         return pd.DataFrame(), None
     r["fin"] = r["saison"].map(fin_saison)
@@ -4005,9 +4085,9 @@ def sim_reference(arch: str, poids: tuple = POIDS_DEFAUT) -> tuple[pd.DataFrame,
     return out.drop(columns="minutes"), str(ref.saison)
 
 
-def sim_ref_valeur(arch: str, cle: tuple) -> tuple[float | None, float | None, str | None]:
-    """(similarite au joueur de reference, son percentile dans le poste, saison de reference)."""
-    t, s_ref = sim_reference(arch, cle_donnees())
+def sim_ref_valeur(arch: str, cle: tuple, pid_ref: int) -> tuple[float | None, float | None, str | None]:
+    """(similarite au joueur de reference pid_ref, son percentile dans le poste, saison de reference)."""
+    t, s_ref = sim_reference(arch, pid_ref, cle_donnees())
     if t.empty:
         return None, None, s_ref
     m = t[(t["playerId"] == cle[0]) & (t["squadId"] == cle[1]) & (t["iterationId"] == cle[2])
@@ -4019,34 +4099,35 @@ def sim_ref_valeur(arch: str, cle: tuple) -> tuple[float | None, float | None, s
 
 
 def ajouter_sim_ref(df: pd.DataFrame, arch: str) -> pd.DataFrame:
-    """Ajoute sim_romsaas (TEN) ou sim_scheidler (NINE) a un tableau de joueurs : la
-    ligne exacte (joueur, club, saison, poste) quand le tableau la porte, sinon la
-    saison la plus recente du joueur a ce poste."""
-    if arch not in SIM_REF or df.empty or "playerId" not in df:
+    """Ajoute sim_<ref> et pct_sim_<ref> pour chaque reference du poste a un tableau de
+    joueurs : la ligne exacte (joueur, club, saison, poste) quand le tableau la porte,
+    sinon la saison la plus recente du joueur a ce poste."""
+    if not refs_poste(arch) or df.empty or "playerId" not in df:
         return df
-    t, _ = sim_reference(arch, cle_donnees())
-    if t.empty:
-        return df
-    exacte = {(int(a), int(b), int(c), d): (v, p) for a, b, c, d, v, p in
-              t[SIM_CLE + ["sim_ref", "pct_ref"]].itertuples(index=False, name=None)}
-    recente = (t.assign(_fin=t["saison"].map(fin_saison)).sort_values("_fin", ascending=False)
-               .drop_duplicates("playerId").set_index("playerId")[["sim_ref", "pct_ref"]])
-
-    def valeur(r) -> tuple[float, float]:
-        try:
-            if all(c in r.index and pd.notna(r[c]) for c in SIM_CLE):
-                k = (int(r["playerId"]), int(r["squadId"]), int(r["iterationId"]), r["position"])
-                if k in exacte:
-                    return exacte[k]
-            pid = int(r["playerId"])
-            return tuple(recente.loc[pid]) if pid in recente.index else (np.nan, np.nan)
-        except (TypeError, ValueError):
-            return np.nan, np.nan
     df = df.copy()
-    nom = SIM_REF[arch][1].lower()
-    vals = [valeur(r) for _, r in df.iterrows()]
-    df[f"sim_{nom}"] = [v for v, _ in vals]
-    df[f"pct_sim_{nom}"] = [p for _, p in vals]   # 09/12/2026 : percentile dans le poste
+    a_cle = all(c in df for c in SIM_CLE)
+    for pid_ref, _, suffixe, _ in refs_poste(arch):
+        t, _ = sim_reference(arch, pid_ref, cle_donnees())
+        if t.empty:
+            continue
+        exacte = {(int(a), int(b), int(c), d): (v, p) for a, b, c, d, v, p in
+                  t[SIM_CLE + ["sim_ref", "pct_ref"]].itertuples(index=False, name=None)}
+        recente = (t.assign(_fin=t["saison"].map(fin_saison)).sort_values("_fin", ascending=False)
+                   .drop_duplicates("playerId").set_index("playerId")[["sim_ref", "pct_ref"]])
+
+        def valeur(r) -> tuple[float, float]:
+            try:
+                if a_cle and all(pd.notna(r[c]) for c in SIM_CLE):
+                    k = (int(r["playerId"]), int(r["squadId"]), int(r["iterationId"]), r["position"])
+                    if k in exacte:
+                        return exacte[k]
+                pid = int(r["playerId"])
+                return tuple(recente.loc[pid]) if pid in recente.index else (np.nan, np.nan)
+            except (TypeError, ValueError):
+                return np.nan, np.nan
+        vals = [valeur(r) for _, r in df.iterrows()]
+        df[f"sim_{suffixe}"] = [v for v, _ in vals]
+        df[f"pct_sim_{suffixe}"] = [p for _, p in vals]   # percentile dans le poste
     return df
 
 
@@ -4452,15 +4533,14 @@ def carte_joueur(j, extra=None) -> None:
                           "Impect n'est pas à jour ou que le joueur est libre : à vérifier."))
     _mets += [("Pied", j.pied_fort or "—", None, None),
               ("Taille", n_(j.taille_cm, "{:.0f} cm"), None, None)]
-    # 09/12/2026 (Alex) : similarite au joueur de reference du poste (Romsaas pour les TEN,
-    # Scheidler pour les NINE), meme calcul que « Trouver des profils similaires ».
-    if arch in SIM_REF:
-        _ref_nom = SIM_REF[arch][1]
-        if int(j.playerId) == SIM_REF[arch][0]:
+    # 09/12/2026 (Alex) : similarite au(x) joueur(s) de reference du poste (SIM_REF : une ou deux
+    # references par poste), meme calcul que « Trouver des profils similaires ».
+    for _pid_ref, _ref_nom, _, _ in refs_poste(arch):
+        if int(j.playerId) == _pid_ref:
             _mets.append((f"Similarité {_ref_nom}", "réf.", None,
                           f"{j.nom} est le joueur de référence des {arch}."))
         else:
-            _v, _p, _s_ref = sim_ref_valeur(arch, cle)
+            _v, _p, _s_ref = sim_ref_valeur(arch, cle, _pid_ref)
             _mets.append((f"Similarité {_ref_nom}",
                           (f"{_v:.0f} · P{_p:.0f}" if _p is not None else f"{_v:.0f}") if _v is not None else "—",
                           f"réf. {_s_ref}" if _s_ref else None,
@@ -5718,11 +5798,13 @@ def fiche_resume(j, ctx: str, m=None) -> None:
             with st.container(key=f"tri_infos_{ctx}_{cle[0]}"):
                 if prof := _profils_top(cle):
                     st.markdown(f"**Profils RCSC** : {prof}")
-                if arch in SIM_REF and int(j.playerId) != SIM_REF[arch][0]:   # 09/12/2026
-                    _v, _p, _s_ref = sim_ref_valeur(arch, cle)
+                for _pid_ref, _ref_nom, _, _ in refs_poste(arch):   # 09/12/2026 : 1-2 references
+                    if int(j.playerId) == _pid_ref:
+                        continue
+                    _v, _p, _s_ref = sim_ref_valeur(arch, cle, _pid_ref)
                     if _v is not None:
                         _pt = f" · P{_p:.0f} du poste" if _p is not None else ""
-                        st.markdown(f"**Similarité {SIM_REF[arch][1]}** : {_v:.0f}/100{_pt} (réf. {_s_ref})")
+                        st.markdown(f"**Similarité {_ref_nom}** : {_v:.0f}/100{_pt} (réf. {_s_ref})")
                 for ligne in _lignes_compactes(j, cle):
                     st.markdown(ligne)
                 if t_ := _ligne_transferroom(j.playerId):
@@ -5960,7 +6042,7 @@ def _colonnes_liste(df: pd.DataFrame, liste: bool = True) -> list[str]:
     feux_cols = [f"feu_{c_}" for c_ in TRI_FEUX]
     cols = ["choisir", "nom", *feux_cols, "age", "club", "competition", "saison", "score", "percentile", "profil_principal",
             ("score_v8" if SC == "qualite_actuelle" else "qualite"), "contrat_fin", "minutes", "pied_fort",
-            "sim_romsaas", "pct_sim_romsaas", "sim_scheidler", "pct_sim_scheidler", "performance", "progression", "gros_matchs", "rang_mondial", "pays", "niveau"]
+            *SIM_REF_COLONNES, "performance", "progression", "gros_matchs", "rang_mondial", "pays", "niveau"]
     if liste:
         cols += ["evalue", "note", "origine", "classe_le"]
     return [c_ for c_ in cols if c_ in df]
@@ -6006,19 +6088,8 @@ def _config_colonnes_liste(serre: bool = False) -> dict:
         "contrat_fin": st.column_config.DateColumn("Fin contrat", format="MM/YYYY", width=w["contrat"]),
         "minutes": st.column_config.NumberColumn("Minutes", format="%d", width=w["minutes"]),
         "pied_fort": st.column_config.TextColumn("Pied fort", width=w["pied"]),
-        # 09/12/2026 (Alex) : similarite au joueur de reference du poste (SIM_REF).
-        "sim_romsaas": st.column_config.NumberColumn(
-            "Sim. Romsaas", format="%.0f", width=70,
-            help="Similarité avec Romsaas (le 10 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, sans le niveau du club (le profil seul). 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard. Les scores au-dessus de 70 sont rares : lire aussi le percentile (colonne voisine)."),
-        "pct_sim_romsaas": st.column_config.NumberColumn(
-            "P. Romsaas", format="%.0f", width=62,
-            help="Percentile de la similarité avec Romsaas parmi les TEN (900 minutes et plus, toutes saisons). P90 = plus proche de Romsaas que 90 % des TEN."),
-        "pct_sim_scheidler": st.column_config.NumberColumn(
-            "P. Scheidler", format="%.0f", width=62,
-            help="Percentile de la similarité avec Scheidler parmi les NINE (900 minutes et plus, toutes saisons). P90 = plus proche de Scheidler que 90 % des NINE."),
-        "sim_scheidler": st.column_config.NumberColumn(
-            "Sim. Scheidler", format="%.0f", width=70,
-            help="Similarité avec Scheidler (le 9 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, sans le niveau du club (le profil seul). 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard. Les scores au-dessus de 70 sont rares : lire aussi le percentile (colonne voisine)."),
+        # 09/12/2026 (Alex) : similarite au(x) joueur(s) de reference du poste (SIM_REF, tous les postes).
+        **_cfg_sim_ref(),
         # 04/12/2026 (Alex) : percentile du score parmi tous les joueurs du poste ; suit les poids âge / niveau.
         # Somme jusqu'a « Pied fort » : 40 + 120 + 3 x 46 + 42 + 88 + 88 + 52 + 76 + 64 + 98 + 56 + 68 + 56 + 62 = 1048 px.
         "percentile": st.column_config.NumberColumn("Percentile", format="%.0f", width=w["percentile"],
@@ -6077,7 +6148,7 @@ def _trier_en_liste(exclus: list[int], ordre: str, conts: list[str]) -> None:
     for c_ in feux_cols:
         df[c_] = df[c_].map(FEUX).astype(object).where(df[c_].map(FEUX).notna(), None)
     df.insert(0, "choisir", bool(tout))
-    df = ajouter_sim_ref(df, arch)   # 09/12/2026 : Sim. Romsaas (TEN) / Scheidler (NINE)
+    df = ajouter_sim_ref(df, arch)   # 09/12/2026 : Sim. <reference du poste> (SIM_REF)
     colonnes = _colonnes_liste(df, liste=False)
     cfg = _config_colonnes_liste()
     cfg["choisir"] = st.column_config.CheckboxColumn(
@@ -6201,7 +6272,7 @@ def vue_listes() -> None:
                 df[c_] = df[c_].map(FEUX).astype(object).where(df[c_].map(FEUX).notna(), None)
             df.insert(0, "choisir", False)
             # Σ feux retire de l'affichage (Alex, 25/11) : il reste dans le filtre et l'export.
-            df = ajouter_sim_ref(df, arch)   # 09/12/2026 : Sim. Romsaas (TEN) / Scheidler (NINE)
+            df = ajouter_sim_ref(df, arch)   # 09/12/2026 : Sim. <reference du poste> (SIM_REF)
             colonnes = _colonnes_liste(df)   # 03/12/2026 : liste commune avec Trier en liste
             ev = st.data_editor(
                 df, hide_index=True, width="stretch", height=min(560, 38 + 35 * len(df)),
@@ -6838,7 +6909,7 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
             st.caption(f"Tri par score SkillCorner : {dict(SCK_SCORES)[sck_tri]}.")
         # 05/12/2026 (Alex) : memes colonnes, meme ordre et memes largeurs que l'onglet Listes (_colonnes_liste),
         # + Alerte et ⚠ apres le nom ; colonnes propres au poste / au scouting apres « Pied fort ».
-        res = ajouter_sim_ref(res, archetype)   # 09/12/2026 : Sim. Romsaas (TEN) / Scheidler (NINE)
+        res = ajouter_sim_ref(res, archetype)   # 09/12/2026 : Sim. <reference du poste> (SIM_REF)
         _ordre = []
         for c_ in _colonnes_liste(res, liste=False):
             _ordre += (["nom"] + _col_alerte + _col_prudence if c_ == "nom" else
