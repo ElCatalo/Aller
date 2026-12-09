@@ -203,7 +203,8 @@ def _m(cle, groupe, lib, en, calc, aide="", aide_en="", unite="/90", sens=1, vol
     """Déclare une métrique.
     sens   : 1 = plus est mieux, -1 = moins est mieux (axe inversé dans les graphiques) ;
     vol    : volume par 90 du dénominateur d'un ratio, vmin : nombre minimum sur la saison ;
-    source : 'kpi' (fait_kpi_theme) ou 'vj' (colonne de v_joueurs, calc = nom de la colonne)."""
+    source : 'kpi' (fait_kpi_theme) ou 'vj' (colonne de v_joueurs, calc = nom de la colonne) ;
+             'pilier', 'sc', 'sim' : colonnes ajoutees par app.py (piliers, SkillCorner, similarite)."""
     METRIQUES[cle] = dict(cle=cle, groupe=groupe, lib=lib, en=en, calc=calc, aide=aide, aide_en=aide_en,
                           unite=unite, sens=sens, vol=vol, vmin=vmin, source=source, fmt=fmt)
 
@@ -663,6 +664,33 @@ SKILLCORNER = [
 for _c, _fr, _en, _a, _ae, _f in SKILLCORNER:
     _m(f"sc_{_c}", "Physique (SkillCorner)", _fr, _en, f"sc_{_c}", _a, _ae, unite="", source="sc", fmt=_f)
 
+# Similarite aux joueurs de reference de Charleroi (09/12/2026, Alex) : colonnes sim_<suffixe> (0-100,
+# 100 = identique, 50 = deux joueurs du poste au hasard) et pct_sim_<suffixe> (percentile dans le poste),
+# ajoutees par app.py (ajouter_sim_ref). MEME liste que SIM_REF dans app.py : (suffixe, nom) par poste ;
+# le graphique libre ne propose que les references du poste choisi.
+SIMILARITE = {
+    "GK": [("kone", "Koné")],
+    "CB": [("keita", "Keita"), ("ousou", "Ousou")],
+    "FB": [("nzita", "Nzita"), ("vdk", "Van den Kerkhof")],
+    "WG": [("mbemba", "Mbemba")],
+    "SIX": [("boukamir", "Boukamir"), ("khalifi", "Khalifi")],
+    "EIGHT": [("boukamir", "Boukamir"), ("khalifi", "Khalifi")],
+    "TEN": [("romsaas", "Romsaas")],
+    "NINE": [("scheidler", "Scheidler")],
+}
+for _s, _nom in dict.fromkeys(r for refs in SIMILARITE.values() for r in refs):
+    _m(f"sim_{_s}", "Similarité", f"Similarité {_nom}", f"Similarity {_nom}", f"sim_{_s}",
+       f"Similarité avec {_nom}, même calcul que « Trouver des profils similaires » : ses qualités d'abord, "
+       "sans le niveau du club. 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard.",
+       f"Similarity with {_nom}, same calculation as « Find similar profiles »: his qualities first, without "
+       "club level. 100 = identical, 50 = as close as two random players of the position.",
+       unite="", source="sim", fmt=".0f")
+    _m(f"pct_sim_{_s}", "Similarité", f"Similarité {_nom} (percentile)", f"Similarity {_nom} (percentile)",
+       f"pct_sim_{_s}",
+       f"Percentile de la similarité avec {_nom} parmi les joueurs du poste (900 minutes et plus, toutes saisons).",
+       f"Percentile of the similarity with {_nom} among players of the position (900 minutes or more, all seasons).",
+       unite="", source="sim", fmt=".0f")
+
 # --- repères (v_joueurs)
 # (noms des colonnes tels que les rend CHAMPS dans app.py : age, score = lecture choisie, minutes)
 _m("age", "Repères", "Âge", "Age", "age", unite="", source="vj", sens=-1, fmt=".1f")
@@ -886,11 +914,11 @@ THEMES: list[tuple[str, str, list[tuple]]] = [
 
 GROUPES = ["Passe", "Progression", "Création", "Réception", "Conduite", "Tir", "Interventions", "Pressing",
            "Sécurité balle", "Sous pression", "Scores", "Piliers du Score", "Pivot aérien (9)",
-           "Coups de pied arrêtés", "Physique (SkillCorner)", "Repères"]
+           "Coups de pied arrêtés", "Physique (SkillCorner)", "Similarité", "Repères"]
 GROUPES_EN = dict(zip(GROUPES, ["Passing", "Progression", "Chance creation", "Receiving", "Carrying", "Shooting",
                                 "Defending", "Pressing", "Ball security", "Under pressure", "Scores",
                                 "Score pillars", "Aerial target (9)", "Set pieces", "Physical (SkillCorner)",
-                                "Reference"]))
+                                "Similarity", "Reference"]))
 
 
 def calculer(d: pd.DataFrame, cle: str) -> pd.Series:

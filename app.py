@@ -4098,36 +4098,35 @@ def sim_ref_valeur(arch: str, cle: tuple, pid_ref: int) -> tuple[float | None, f
     return float(m["sim_ref"].iloc[0]), (float(p) if pd.notna(p) else None), s_ref
 
 
+def _cle_sim_txt(d: pd.DataFrame) -> pd.Series:
+    """Cle texte joueur|club|saison|poste, insensible au type des colonnes (int, float, Int64)."""
+    n = [pd.to_numeric(d[c], errors="coerce").astype("Int64").astype(str) for c in SIM_CLE[:3]]
+    return n[0] + "|" + n[1] + "|" + n[2] + "|" + d[SIM_CLE[3]].astype(str)
+
+
 def ajouter_sim_ref(df: pd.DataFrame, arch: str) -> pd.DataFrame:
     """Ajoute sim_<ref> et pct_sim_<ref> pour chaque reference du poste a un tableau de
     joueurs : la ligne exacte (joueur, club, saison, poste) quand le tableau la porte,
-    sinon la saison la plus recente du joueur a ce poste."""
+    sinon la saison la plus recente du joueur a ce poste.
+    09/12/2026 : vectorise (onglet Graphiques, jusqu'a GRAPH_MAX lignes)."""
     if not refs_poste(arch) or df.empty or "playerId" not in df:
         return df
     df = df.copy()
-    a_cle = all(c in df for c in SIM_CLE)
+    cle = _cle_sim_txt(df) if all(c in df for c in SIM_CLE) else None
+    pid = pd.to_numeric(df["playerId"], errors="coerce")
     for pid_ref, _, suffixe, _ in refs_poste(arch):
         t, _ = sim_reference(arch, pid_ref, cle_donnees())
         if t.empty:
             continue
-        exacte = {(int(a), int(b), int(c), d): (v, p) for a, b, c, d, v, p in
-                  t[SIM_CLE + ["sim_ref", "pct_ref"]].itertuples(index=False, name=None)}
         recente = (t.assign(_fin=t["saison"].map(fin_saison)).sort_values("_fin", ascending=False)
-                   .drop_duplicates("playerId").set_index("playerId")[["sim_ref", "pct_ref"]])
-
-        def valeur(r) -> tuple[float, float]:
-            try:
-                if a_cle and all(pd.notna(r[c]) for c in SIM_CLE):
-                    k = (int(r["playerId"]), int(r["squadId"]), int(r["iterationId"]), r["position"])
-                    if k in exacte:
-                        return exacte[k]
-                pid = int(r["playerId"])
-                return tuple(recente.loc[pid]) if pid in recente.index else (np.nan, np.nan)
-            except (TypeError, ValueError):
-                return np.nan, np.nan
-        vals = [valeur(r) for _, r in df.iterrows()]
-        df[f"sim_{suffixe}"] = [v for v, _ in vals]
-        df[f"pct_sim_{suffixe}"] = [p for _, p in vals]   # percentile dans le poste
+                   .drop_duplicates("playerId").set_index("playerId"))
+        exacte = t.set_index(_cle_sim_txt(t)) if cle is not None else None
+        for src, dst in (("sim_ref", f"sim_{suffixe}"), ("pct_ref", f"pct_sim_{suffixe}")):
+            v = pid.map(recente[src]).astype(float)
+            if exacte is not None:
+                v = pd.Series(np.where(cle.isin(exacte.index), cle.map(exacte[src]).astype(float), v),
+                              index=df.index)
+            df[dst] = v
     return df
 
 
@@ -6408,7 +6407,9 @@ def donnees_graphiques() -> tuple[pd.DataFrame, pd.DataFrame]:
         cond.append(f"saison IN ({','.join('?' * len(saison))})")
         prm += list(saison)
     r = requete(_sql_graphiques(" AND ".join(cond)), tuple(prm))
-    return _piliers_graphiques(d), _piliers_graphiques(r)
+    # 09/12/2026 (Alex) : + similarite aux joueurs de reference du poste (sim_<ref>, pct_sim_<ref>)
+    return (ajouter_sim_ref(_piliers_graphiques(d), archetype),
+            ajouter_sim_ref(_piliers_graphiques(r), archetype))
 
 
 @st.cache_data(show_spinner=False)
@@ -6627,10 +6628,12 @@ def _choix_graphique() -> tuple[str, str, str, str, list]:
     theme = st.pills("Thématique", noms, default=noms[0], key="gr_theme") or noms[0]
     if theme == GRAPH_LIBRE:
         # 07/12/2026 : seulement les mesures qui existent pour ce poste (piliers du poste, pivot = 9,
-        # SkillCorner si le fichier est la)
+        # SkillCorner si le fichier est la ; 09/12/2026 : similarite = references du poste seulement)
         pil = set(piliers_du_poste(archetype))
+        sims = {c for _, _, s, _ in refs_poste(archetype) for c in (f"sim_{s}", f"pct_sim_{s}")}
         options = [k for k, m in TG.METRIQUES.items()
                    if not (m["source"] == "pilier" and m["calc"][4:] not in pil)
+                   and not (m["source"] == "sim" and m["calc"] not in sims)
                    and not (m["groupe"] == "Pivot aérien (9)" and archetype != "NINE")
                    and not (m["source"] == "sc" and SCK_FICHIER is None)]
         lib = lambda k: f"{tr(TG.METRIQUES[k]['groupe'])} · {tr(TG.METRIQUES[k]['lib'])}"   # noqa: E731
