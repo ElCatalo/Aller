@@ -3659,6 +3659,7 @@ SIM_PRESSION = ["pct_part_prog_fp", "pct_reussite_fp_vs_attendu_100", "pct_bypas
 SIM_MODES = ("Ses qualités", "Qualités strictes", "Profil complet")
 SIM_SOURCE_PILIERS = {"Ses qualités": "piliers_o", "Qualités strictes": "piliers_s", "Profil complet": "piliers"}
 SIM_CLUB = ("Dans la similarité", "En filtre", "Ignoré")
+SIM_PAGE = 50   # 09/12/2026 (Alex) : joueurs ajoutes a chaque clic sur « Afficher plus »
 
 
 def _sim_distances(d: dict, i: int) -> dict[str, np.ndarray]:
@@ -3807,6 +3808,34 @@ def profils_similaires(cle: tuple, poids: tuple = POIDS_DEFAUT, mode_piliers: st
     return out.sort_values("similarite", ascending=False).reset_index(drop=True), meta
 
 
+def _resume_similaire(c, arch: str, cle_fiche: tuple) -> None:
+    """09/12/2026 (Alex) : joueur coche dans les profils similaires -> comme dans Tri & listes :
+    fiche resume (la saison proposee), feux, envoi dans une liste du poste, fiche complete."""
+    k = (int(c.playerId), int(c.squadId), int(c.iterationId), c.position)
+    r = requete(f"""SELECT {CHAMPS} FROM v_joueurs WHERE playerId=? AND squadId=? AND iterationId=?
+        AND position=? AND archetype=? LIMIT 1""", (*k, arch))
+    if r.empty:
+        if st.button(f"Ouvrir la fiche de {c.nom} ({c.saison}, {c.club})", key=f"sim_open_{cle_fiche}",
+                     type="primary"):
+            ouvrir_fiche(*k, arch)
+        return
+    jr = r.iloc[0]
+    pid, ctx = int(jr.playerId), f"sim{cle_fiche[0]}"
+    fiche_resume(jr, ctx)
+    bloc_feux(pid, f"{ctx}_{pid}", hors_liste=True)
+    cols = st.columns([1.25, 0.9, 1, 1.15, 0.85, 1])
+    for col, (code, (nom, picto, court)) in zip(cols, TRI_CATEGORIES.items()):
+        if col.button(f"{picto} {tr(court)}", key=f"sim_tri_{ctx}_{code}_{pid}", width="stretch",
+                      type="primary" if code == "tres_interessant" else "secondary",
+                      help=f"Envoyer dans « {tr(nom)} » ({arch})"):
+            tri_classer(arch, pid, code, jr.nom, jr.club)
+            st.session_state["_message_listes"] = f"{jr.nom} → {arch} · {tr(nom)}"
+            st.rerun()
+    if cols[-1].button("📄 Fiche", key=f"sim_fiche_{ctx}_{pid}", width="stretch",
+                       help="Ouvrir la fiche complète"):
+        _tri_ouvrir(jr)
+
+
 def section_similaires(j, cle: tuple) -> None:
     """Resultat du bouton « Trouver des profils similaires »."""
     arch = cle[4]
@@ -3852,8 +3881,15 @@ def section_similaires(j, cle: tuple) -> None:
         vue = vue[~vue["top5_europe"].fillna(False).astype(bool)]
     if bornes is not None:
         vue = vue[vue["niv_club"].between(*bornes)]
-    vue = (vue.sort_values("similarite", ascending=False).drop_duplicates("playerId")
-           .head(50).reset_index(drop=True))
+    vue = vue.sort_values("similarite", ascending=False).drop_duplicates("playerId").reset_index(drop=True)
+    # 09/12/2026 (Alex) : plus de plafond a 50 ; « Afficher plus » ajoute SIM_PAGE joueurs en bas.
+    # Le compteur repart a SIM_PAGE des qu'un reglage change (signature des reglages).
+    k_n, k_sig = f"sim_n_{cle}", f"sim_sig_{cle}"
+    sig = repr((mode, mode_club, bornes, saisons_sim, age_sim, min_sim, sans_top5))
+    if st.session_state.get(k_sig) != sig or k_n not in st.session_state:
+        st.session_state[k_sig], st.session_state[k_n] = sig, SIM_PAGE
+    n_tot = len(vue)
+    vue = vue.head(st.session_state[k_n])
     if vue.empty:
         st.caption("Aucun joueur ne passe ces filtres.")
         return
@@ -3866,7 +3902,7 @@ def section_similaires(j, cle: tuple) -> None:
                             f"(P{v:.0f} chez lui).")
         for r, (p, v) in enumerate(qualites, 1)}
     ev = st.dataframe(
-        vue, hide_index=True, width="stretch", height=min(430, 80 + 36 * len(vue)),
+        vue, hide_index=True, width="stretch", height=min(640, 80 + 36 * len(vue)),
         key=f"sim_tbl_{cle}", on_select="rerun", selection_mode="single-row",
         column_order=["nom", "club", "competition", "saison", "age", "minutes", "niv_club", "similarite",
                       "fiabilite"] + list(cfg_qualites) + ["ecarts"] + [f"sim_{b}" for b in blocs]
@@ -3897,11 +3933,18 @@ def section_similaires(j, cle: tuple) -> None:
             "minutes": st.column_config.NumberColumn("Min", format="%d"),
             "profil_principal": st.column_config.TextColumn("Profil RCSC"),
         })
+    if n_tot > len(vue):
+        p1, p2 = st.columns([1, 3], vertical_alignment="center")
+        if p1.button(f"⬇ Afficher {min(SIM_PAGE, n_tot - len(vue))} de plus", key=f"sim_plus_{cle}",
+                     width="stretch", help="Ajoute les joueurs suivants en bas du tableau."):
+            st.session_state[k_n] += SIM_PAGE
+            st.rerun()
+        p2.caption(f"{len(vue)} joueurs affichés sur {n_tot} qui passent les filtres.")
+    else:
+        st.caption(f"Les {n_tot} joueurs qui passent les filtres sont affichés.")
     choix = ev.selection["rows"] if ev and "rows" in ev.selection else []
-    if choix:
-        c = vue.iloc[choix[0]]
-        if st.button(f"Ouvrir la fiche de {c.nom} ({c.saison}, {c.club})", key=f"sim_open_{cle}", type="primary"):
-            ouvrir_fiche(int(c.playerId), int(c.squadId), int(c.iterationId), c.position, arch)
+    if choix and choix[0] < len(vue):
+        _resume_similaire(vue.iloc[choix[0]], arch, cle)
     actifs = [b for b in SIM_POIDS if not (b == "club" and mode_club != SIM_CLUB[0])]
     total = sum(SIM_POIDS[b] for b in actifs)
     poids_txt = " · ".join(f"{SIM_LIBELLES[b].lower()} {SIM_POIDS[b] / total * 100:.0f} %" for b in actifs)
@@ -3911,7 +3954,8 @@ def section_similaires(j, cle: tuple) -> None:
              f"saison la plus ressemblante parmi celles qui passent les filtres. Poids : {poids_txt}.",
              "**Similarité** : 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard. "
              "Elle dit que deux joueurs se ressemblent, pas que l'un vaut l'autre. "
-             "👉 Coche une ligne pour ouvrir sa fiche."]
+             "👉 Coche une ligne pour voir sa fiche résumé, poser ses feux et l'envoyer dans une "
+             "liste ; « Afficher plus » sous le tableau pour descendre plus loin."]
     if moi_fiab < 1:
         notes.insert(0, f"⚠️ **{j.nom} n'a que {j.minutes:.0f} minutes** sur cette fiche : toutes les "
                         "comparaisons sont moins fiables, et les similarités sont resserrées vers 50.")
@@ -3947,17 +3991,31 @@ def sim_reference(arch: str, poids: tuple = POIDS_DEFAUT) -> tuple[pd.DataFrame,
                                 poids, SIM_MODES[0], club_dans_sim=False)
     if sim.empty:
         return pd.DataFrame(), str(ref.saison)
-    return sim[SIM_CLE + ["saison", "similarite"]].rename(columns={"similarite": "sim_ref"}), str(ref.saison)
+    out = sim[SIM_CLE + ["saison", "minutes", "similarite"]].rename(columns={"similarite": "sim_ref"})
+    # 09/12/2026 (Alex) : percentile de la similarite dans le pool du poste. Pool = les lignes
+    # d'au moins SIM_MINUTES_PLEINES minutes, toutes saisons (sous ce volume la similarite est
+    # ramenee vers 50 : ces lignes tasseraient le pool). Applique a toutes les lignes.
+    pool = np.sort(out.loc[out["minutes"] >= SIM_MINUTES_PLEINES, "sim_ref"].dropna().to_numpy())
+    if len(pool):
+        v = out["sim_ref"].to_numpy(dtype=float)
+        bas, haut = np.searchsorted(pool, v, "left"), np.searchsorted(pool, v, "right")
+        out["pct_ref"] = np.where(np.isnan(v), np.nan, np.round(100 * (bas + haut) / 2 / len(pool), 0))
+    else:
+        out["pct_ref"] = np.nan
+    return out.drop(columns="minutes"), str(ref.saison)
 
 
-def sim_ref_valeur(arch: str, cle: tuple) -> tuple[float | None, str | None]:
-    """(similarite au joueur de reference, saison de reference) pour une ligne."""
+def sim_ref_valeur(arch: str, cle: tuple) -> tuple[float | None, float | None, str | None]:
+    """(similarite au joueur de reference, son percentile dans le poste, saison de reference)."""
     t, s_ref = sim_reference(arch, cle_donnees())
     if t.empty:
-        return None, s_ref
+        return None, None, s_ref
     m = t[(t["playerId"] == cle[0]) & (t["squadId"] == cle[1]) & (t["iterationId"] == cle[2])
           & (t["position"] == cle[3])]
-    return (float(m["sim_ref"].iloc[0]) if len(m) and pd.notna(m["sim_ref"].iloc[0]) else None), s_ref
+    if not len(m) or pd.isna(m["sim_ref"].iloc[0]):
+        return None, None, s_ref
+    p = m["pct_ref"].iloc[0]
+    return float(m["sim_ref"].iloc[0]), (float(p) if pd.notna(p) else None), s_ref
 
 
 def ajouter_sim_ref(df: pd.DataFrame, arch: str) -> pd.DataFrame:
@@ -3969,22 +4027,26 @@ def ajouter_sim_ref(df: pd.DataFrame, arch: str) -> pd.DataFrame:
     t, _ = sim_reference(arch, cle_donnees())
     if t.empty:
         return df
-    exacte = {(int(a), int(b), int(c), d): v for a, b, c, d, v in
-              t[SIM_CLE + ["sim_ref"]].itertuples(index=False, name=None)}
+    exacte = {(int(a), int(b), int(c), d): (v, p) for a, b, c, d, v, p in
+              t[SIM_CLE + ["sim_ref", "pct_ref"]].itertuples(index=False, name=None)}
     recente = (t.assign(_fin=t["saison"].map(fin_saison)).sort_values("_fin", ascending=False)
-               .drop_duplicates("playerId").set_index("playerId")["sim_ref"])
+               .drop_duplicates("playerId").set_index("playerId")[["sim_ref", "pct_ref"]])
 
-    def valeur(r) -> float:
+    def valeur(r) -> tuple[float, float]:
         try:
             if all(c in r.index and pd.notna(r[c]) for c in SIM_CLE):
                 k = (int(r["playerId"]), int(r["squadId"]), int(r["iterationId"]), r["position"])
                 if k in exacte:
                     return exacte[k]
-            return float(recente.get(int(r["playerId"]), np.nan))
+            pid = int(r["playerId"])
+            return tuple(recente.loc[pid]) if pid in recente.index else (np.nan, np.nan)
         except (TypeError, ValueError):
-            return np.nan
+            return np.nan, np.nan
     df = df.copy()
-    df[f"sim_{SIM_REF[arch][1].lower()}"] = df.apply(valeur, axis=1) if len(df) else []
+    nom = SIM_REF[arch][1].lower()
+    vals = [valeur(r) for _, r in df.iterrows()]
+    df[f"sim_{nom}"] = [v for v, _ in vals]
+    df[f"pct_sim_{nom}"] = [p for _, p in vals]   # 09/12/2026 : percentile dans le poste
     return df
 
 
@@ -4398,12 +4460,15 @@ def carte_joueur(j, extra=None) -> None:
             _mets.append((f"Similarité {_ref_nom}", "réf.", None,
                           f"{j.nom} est le joueur de référence des {arch}."))
         else:
-            _v, _s_ref = sim_ref_valeur(arch, cle)
-            _mets.append((f"Similarité {_ref_nom}", f"{_v:.0f}" if _v is not None else "—",
+            _v, _p, _s_ref = sim_ref_valeur(arch, cle)
+            _mets.append((f"Similarité {_ref_nom}",
+                          (f"{_v:.0f} · P{_p:.0f}" if _p is not None else f"{_v:.0f}") if _v is not None else "—",
                           f"réf. {_s_ref}" if _s_ref else None,
                           f"Similarité avec {_ref_nom} ({_s_ref}), même calcul que « Trouver des profils "
                           "similaires » : ses qualités d'abord, sans le niveau du club (le profil seul). 100 = identique, "
-                          "50 = aussi proches que deux joueurs du poste pris au hasard."))
+                          "50 = aussi proches que deux joueurs du poste pris au hasard. P = percentile "
+                          "de cette similarité parmi les joueurs du poste (900 minutes et plus, toutes saisons) : "
+                          "les scores au-dessus de 70 sont rares."))
     # AU PLUS 5 PAR LIGNE. Avec les trois lectures, les buts et les passes on
     # monte a 9 metriques : sur une seule ligne, Streamlit tronque les libelles
     # ET les valeurs (« S… », « 72… », « MINU… ») des 1 400 px -- illisible.
@@ -5654,9 +5719,10 @@ def fiche_resume(j, ctx: str, m=None) -> None:
                 if prof := _profils_top(cle):
                     st.markdown(f"**Profils RCSC** : {prof}")
                 if arch in SIM_REF and int(j.playerId) != SIM_REF[arch][0]:   # 09/12/2026
-                    _v, _s_ref = sim_ref_valeur(arch, cle)
+                    _v, _p, _s_ref = sim_ref_valeur(arch, cle)
                     if _v is not None:
-                        st.markdown(f"**Similarité {SIM_REF[arch][1]}** : {_v:.0f}/100 (réf. {_s_ref})")
+                        _pt = f" · P{_p:.0f} du poste" if _p is not None else ""
+                        st.markdown(f"**Similarité {SIM_REF[arch][1]}** : {_v:.0f}/100{_pt} (réf. {_s_ref})")
                 for ligne in _lignes_compactes(j, cle):
                     st.markdown(ligne)
                 if t_ := _ligne_transferroom(j.playerId):
@@ -5894,7 +5960,7 @@ def _colonnes_liste(df: pd.DataFrame, liste: bool = True) -> list[str]:
     feux_cols = [f"feu_{c_}" for c_ in TRI_FEUX]
     cols = ["choisir", "nom", *feux_cols, "age", "club", "competition", "saison", "score", "percentile", "profil_principal",
             ("score_v8" if SC == "qualite_actuelle" else "qualite"), "contrat_fin", "minutes", "pied_fort",
-            "sim_romsaas", "sim_scheidler", "performance", "progression", "gros_matchs", "rang_mondial", "pays", "niveau"]
+            "sim_romsaas", "pct_sim_romsaas", "sim_scheidler", "pct_sim_scheidler", "performance", "progression", "gros_matchs", "rang_mondial", "pays", "niveau"]
     if liste:
         cols += ["evalue", "note", "origine", "classe_le"]
     return [c_ for c_ in cols if c_ in df]
@@ -5943,10 +6009,16 @@ def _config_colonnes_liste(serre: bool = False) -> dict:
         # 09/12/2026 (Alex) : similarite au joueur de reference du poste (SIM_REF).
         "sim_romsaas": st.column_config.NumberColumn(
             "Sim. Romsaas", format="%.0f", width=70,
-            help="Similarité avec Romsaas (le 10 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, sans le niveau du club (le profil seul). 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard."),
+            help="Similarité avec Romsaas (le 10 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, sans le niveau du club (le profil seul). 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard. Les scores au-dessus de 70 sont rares : lire aussi le percentile (colonne voisine)."),
+        "pct_sim_romsaas": st.column_config.NumberColumn(
+            "P. Romsaas", format="%.0f", width=62,
+            help="Percentile de la similarité avec Romsaas parmi les TEN (900 minutes et plus, toutes saisons). P90 = plus proche de Romsaas que 90 % des TEN."),
+        "pct_sim_scheidler": st.column_config.NumberColumn(
+            "P. Scheidler", format="%.0f", width=62,
+            help="Percentile de la similarité avec Scheidler parmi les NINE (900 minutes et plus, toutes saisons). P90 = plus proche de Scheidler que 90 % des NINE."),
         "sim_scheidler": st.column_config.NumberColumn(
             "Sim. Scheidler", format="%.0f", width=70,
-            help="Similarité avec Scheidler (le 9 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, sans le niveau du club (le profil seul). 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard."),
+            help="Similarité avec Scheidler (le 9 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, sans le niveau du club (le profil seul). 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard. Les scores au-dessus de 70 sont rares : lire aussi le percentile (colonne voisine)."),
         # 04/12/2026 (Alex) : percentile du score parmi tous les joueurs du poste ; suit les poids âge / niveau.
         # Somme jusqu'a « Pied fort » : 40 + 120 + 3 x 46 + 42 + 88 + 88 + 52 + 76 + 64 + 98 + 56 + 68 + 56 + 62 = 1048 px.
         "percentile": st.column_config.NumberColumn("Percentile", format="%.0f", width=w["percentile"],
