@@ -3921,8 +3921,9 @@ def section_similaires(j, cle: tuple) -> None:
 # ---------------------------------------------- similarite a un joueur de reference
 # 09/12/2026 (Alex) : chaque TEN est compare a Romsaas, chaque NINE a Scheidler
 # (fiche, fiche resume, colonnes des listes). Meme calcul que le bouton « Trouver
-# des profils similaires » dans son reglage par defaut : « Ses qualités » (modele O)
-# et niveau du club dans la similarite. Reference = la saison la plus recente du
+# des profils similaires » en mode « Ses qualités » (modele O), mais SANS le niveau du
+# club (09/12/2026, Alex) : ici on veut savoir si le joueur a le profil, pas le niveau ;
+# les autres blocs sont renormalises sur le poids restant. Reference = la saison la plus recente du
 # joueur a ce poste avec au moins SIM_MINUTES_PLEINES minutes (a defaut, sa saison
 # la plus jouee) : elle avance seule avec la saison.
 SIM_REF = {"TEN": (127942, "Romsaas"), "NINE": (49073, "Scheidler")}
@@ -3943,7 +3944,7 @@ def sim_reference(arch: str, poids: tuple = POIDS_DEFAUT) -> tuple[pd.DataFrame,
     ref = (assez.sort_values(["fin", "minutes"], ascending=False) if not assez.empty
            else r.sort_values("minutes", ascending=False)).iloc[0]
     sim, _ = profils_similaires((int(ref.playerId), int(ref.squadId), int(ref.iterationId), ref.position, arch),
-                                poids)
+                                poids, SIM_MODES[0], club_dans_sim=False)
     if sim.empty:
         return pd.DataFrame(), str(ref.saison)
     return sim[SIM_CLE + ["saison", "similarite"]].rename(columns={"similarite": "sim_ref"}), str(ref.saison)
@@ -4401,7 +4402,7 @@ def carte_joueur(j, extra=None) -> None:
             _mets.append((f"Similarité {_ref_nom}", f"{_v:.0f}" if _v is not None else "—",
                           f"réf. {_s_ref}" if _s_ref else None,
                           f"Similarité avec {_ref_nom} ({_s_ref}), même calcul que « Trouver des profils "
-                          "similaires » : ses qualités d'abord, niveau du club compris. 100 = identique, "
+                          "similaires » : ses qualités d'abord, sans le niveau du club (le profil seul). 100 = identique, "
                           "50 = aussi proches que deux joueurs du poste pris au hasard."))
     # AU PLUS 5 PAR LIGNE. Avec les trois lectures, les buts et les passes on
     # monte a 9 metriques : sur une seule ligne, Streamlit tronque les libelles
@@ -5942,10 +5943,10 @@ def _config_colonnes_liste(serre: bool = False) -> dict:
         # 09/12/2026 (Alex) : similarite au joueur de reference du poste (SIM_REF).
         "sim_romsaas": st.column_config.NumberColumn(
             "Sim. Romsaas", format="%.0f", width=70,
-            help="Similarité avec Romsaas (le 10 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, niveau du club compris. 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard."),
+            help="Similarité avec Romsaas (le 10 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, sans le niveau du club (le profil seul). 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard."),
         "sim_scheidler": st.column_config.NumberColumn(
             "Sim. Scheidler", format="%.0f", width=70,
-            help="Similarité avec Scheidler (le 9 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, niveau du club compris. 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard."),
+            help="Similarité avec Scheidler (le 9 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, sans le niveau du club (le profil seul). 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard."),
         # 04/12/2026 (Alex) : percentile du score parmi tous les joueurs du poste ; suit les poids âge / niveau.
         # Somme jusqu'a « Pied fort » : 40 + 120 + 3 x 46 + 42 + 88 + 88 + 52 + 76 + 64 + 98 + 56 + 68 + 56 + 62 = 1048 px.
         "percentile": st.column_config.NumberColumn("Percentile", format="%.0f", width=w["percentile"],

@@ -1376,8 +1376,8 @@
 "Sim. Romsaas": "Sim. Romsaas",
 "Sim. Scheidler": "Sim. Scheidler",
 "réf.": "ref.",
-"Similarité avec Romsaas (le 10 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, niveau du club compris. 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard.": "Similarity with Romsaas (Charleroi's 10), same calculation as « Find similar profiles »: his qualities first, club level included. 100 = identical, 50 = as close as two random players of the position.",
-"Similarité avec Scheidler (le 9 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, niveau du club compris. 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard.": "Similarity with Scheidler (Charleroi's 9), same calculation as « Find similar profiles »: his qualities first, club level included. 100 = identical, 50 = as close as two random players of the position.",
+"Similarité avec Romsaas (le 10 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, sans le niveau du club (le profil seul). 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard.": "Similarity with Romsaas (Charleroi's 10), same calculation as « Find similar profiles »: his qualities first, without club level (profile only). 100 = identical, 50 = as close as two random players of the position.",
+"Similarité avec Scheidler (le 9 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, sans le niveau du club (le profil seul). 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard.": "Similarity with Scheidler (Charleroi's 9), same calculation as « Find similar profiles »: his qualities first, without club level (profile only). 100 = identical, 50 = as close as two random players of the position.",
 "Fiche →": "Profile →",
 "Milieu central": "Central midfielder"
 },
@@ -2171,8 +2171,8 @@
 "{0} is the reference player for the {1}."
 ],
 [
-"Similarité avec {0} ({1}), même calcul que « Trouver des profils similaires » : ses qualités d'abord, niveau du club compris. 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard.",
-"Similarity with {0} ({1}), same calculation as « Find similar profiles »: his qualities first, club level included. 100 = identical, 50 = as close as two random players of the position."
+"Similarité avec {0} ({1}), même calcul que « Trouver des profils similaires » : ses qualités d'abord, sans le niveau du club (le profil seul). 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard.",
+"Similarity with {0} ({1}), same calculation as « Find similar profiles »: his qualities first, without club level (profile only). 100 = identical, 50 = as close as two random players of the position."
 ],
 [
 "**Similarité {0}** : {1}/100 (réf. {2})",
