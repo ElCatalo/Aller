@@ -1457,7 +1457,8 @@
 "Similarité Scheidler": "Similarity Scheidler",
 "Similarité avec Scheidler, même calcul que « Trouver des profils similaires » : ses qualités d'abord, sans le niveau du club. 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard.": "Similarity with Scheidler, same calculation as « Find similar profiles »: his qualities first, without club level. 100 = identical, 50 = as close as two random players of the position.",
 "Similarité Scheidler (percentile)": "Similarity Scheidler (percentile)",
-"Percentile de la similarité avec Scheidler parmi les joueurs du poste (900 minutes et plus, toutes saisons).": "Percentile of the similarity with Scheidler among players of the position (900 minutes or more, all seasons)."
+"Percentile de la similarité avec Scheidler parmi les joueurs du poste (900 minutes et plus, toutes saisons).": "Percentile of the similarity with Scheidler among players of the position (900 minutes or more, all seasons).",
+"Percentile de la similarité parmi tous les joueurs du poste (900 minutes et plus, toutes saisons, avant les filtres) : P95 = plus proche de lui que 95 % des joueurs du poste. Suit le mode de ressemblance et le choix du niveau du club.": "Percentile of the similarity among all players of the position (900 minutes or more, all seasons, before filters): P95 = closer to him than 95 % of players of the position. Follows the resemblance mode and the club level choice."
 },
 "f": [
 [
@@ -2279,6 +2280,10 @@
 [
 "**Similarité {0}** : {1}/100 · P{2} du poste (réf. {3})",
 "**Similarity {0}**: {1}/100 · P{2} of the position (ref. {3})"
+],
+[
+"Volume de jeu des DEUX joueurs : 100 % à partir de {0} minutes et {1} matchs chacun. En dessous, la similarité est ramenée vers 50 (à 0 % elle ne s'écarte de 50 que de moitié) : peu de minutes = comparaison moins sûre.",
+"Playing volume of BOTH players: 100 % from {0} minutes and {1} matches each. Below that, the similarity is pulled towards 50 (at 0 % it only moves half as far from 50): few minutes = less reliable comparison."
 ]
 ],
 "r": [

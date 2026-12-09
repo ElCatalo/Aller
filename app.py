@@ -3748,6 +3748,19 @@ def donnees_similarite(arch: str, poids: tuple = POIDS_DEFAUT) -> dict:
     return d
 
 
+def _pct_similarite(sim: pd.Series, minutes: pd.Series) -> np.ndarray:
+    """09/12/2026 (Alex) : percentile de chaque similarite dans le pool du poste. Pool = les lignes
+    d'au moins SIM_MINUTES_PLEINES minutes, toutes saisons (sous ce volume la similarite est ramenee
+    vers 50 : ces lignes tasseraient le pool). Applique a toutes les lignes ; rang moyen des ex aequo."""
+    v = pd.to_numeric(sim, errors="coerce").to_numpy(dtype=float)
+    pool = np.sort(v[(pd.to_numeric(minutes, errors="coerce").fillna(0).to_numpy() >= SIM_MINUTES_PLEINES)
+                     & ~np.isnan(v)])
+    if not len(pool):
+        return np.full(len(v), np.nan)
+    bas, haut = np.searchsorted(pool, v, "left"), np.searchsorted(pool, v, "right")
+    return np.where(np.isnan(v), np.nan, np.round(100 * (bas + haut) / 2 / len(pool), 1))   # 1 decimale : le haut du pool se tasse vers 100
+
+
 def profils_similaires(cle: tuple, poids: tuple = POIDS_DEFAUT, mode_piliers: str = SIM_MODES[0],
                        club_dans_sim: bool = True) -> tuple[pd.DataFrame, dict]:
     """Toutes les saisons des joueurs du meme poste (sans dedoublonner : les
@@ -3855,6 +3868,9 @@ def section_similaires(j, cle: tuple) -> None:
     if sim.empty:
         st.caption("Comparaison impossible : les piliers de ce joueur ne sont pas mesurés.")
         return
+    # 09/12/2026 (Alex) : percentile de la similarite dans le poste, AVANT les filtres (sinon il
+    # changerait avec eux) ; suit le mode de ressemblance et le choix du niveau du club.
+    sim = sim.assign(pct_similarite=_pct_similarite(sim["similarite"], sim["minutes"]))
     nc = meta.get("niveau_club")
     base = int(round(100 * nc)) if nc is not None and not np.isnan(nc) else 50
     bornes = None
@@ -3940,17 +3956,21 @@ def section_similaires(j, cle: tuple) -> None:
         key=f"sim_tbl_{cle}", on_select="rerun", selection_mode="single-row",
         column_order=["nom", "club", "competition", "saison", "age"]
                      + (["contrat_fin"] if "contrat_fin" in vue else []) + ["minutes", "niv_club", "similarite",
-                      "fiabilite"] + list(cfg_qualites) + ["ecarts"] + [f"sim_{b}" for b in blocs]
+                      "pct_similarite", "fiabilite"] + list(cfg_qualites) + ["ecarts"] + [f"sim_{b}" for b in blocs]
                      + ["blocs_mesures", "profil_principal"],
         column_config={
             "similarite": st.column_config.ProgressColumn(
                 "Similarité", min_value=0, max_value=100, format="%.0f",
                 help="100 = identique. 50 = aussi proches que deux joueurs du poste pris au hasard. "
                      "Déjà ramenée vers 50 quand la comparaison est peu fiable."),
+            "pct_similarite": st.column_config.NumberColumn(
+                "Percentile", format="%.1f",
+                help="Percentile de la similarité parmi tous les joueurs du poste (900 minutes et plus, toutes saisons, avant les filtres) : P95 = plus proche de lui que 95 % des joueurs du poste. Suit le mode de ressemblance et le choix du niveau du club."),
             "fiabilite": st.column_config.NumberColumn(
                 "Fiabilité", format="%.0f %%",
                 help=f"Volume de jeu des DEUX joueurs : 100 % à partir de {SIM_MINUTES_PLEINES} minutes "
-                     f"et {SIM_MATCHS_PLEINS} matchs chacun."),
+                     f"et {SIM_MATCHS_PLEINS} matchs chacun. En dessous, la similarité est ramenée vers 50 "
+                     "(à 0 % elle ne s'écarte de 50 que de moitié) : peu de minutes = comparaison moins sûre."),
             "contrat_fin": st.column_config.DateColumn("Fin contrat", format="MM/YYYY"),
             "niv_club": st.column_config.NumberColumn(
                 "Niv. club", format="%.0f",
@@ -4075,13 +4095,7 @@ def sim_reference(arch: str, pid_ref: int, poids: tuple = POIDS_DEFAUT) -> tuple
     # 09/12/2026 (Alex) : percentile de la similarite dans le pool du poste. Pool = les lignes
     # d'au moins SIM_MINUTES_PLEINES minutes, toutes saisons (sous ce volume la similarite est
     # ramenee vers 50 : ces lignes tasseraient le pool). Applique a toutes les lignes.
-    pool = np.sort(out.loc[out["minutes"] >= SIM_MINUTES_PLEINES, "sim_ref"].dropna().to_numpy())
-    if len(pool):
-        v = out["sim_ref"].to_numpy(dtype=float)
-        bas, haut = np.searchsorted(pool, v, "left"), np.searchsorted(pool, v, "right")
-        out["pct_ref"] = np.where(np.isnan(v), np.nan, np.round(100 * (bas + haut) / 2 / len(pool), 0))
-    else:
-        out["pct_ref"] = np.nan
+    out["pct_ref"] = _pct_similarite(out["sim_ref"], out["minutes"])
     return out.drop(columns="minutes"), str(ref.saison)
 
 
