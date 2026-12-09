@@ -560,9 +560,15 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 .rcsc-meta{font-size:.73rem;line-height:1.45;color:var(--encre-2);margin:.15rem 0 .45rem;}
 .rcsc-meta b{color:var(--encre);}
 .rcsc-vide{font-family:var(--mono);color:var(--trait-fort);font-size:1.1rem;text-align:center;padding:.5rem 0 .7rem;line-height:1.3;}
-/* 09/12/2026 : equipe type sur un terrain dessine -- fond blanc, lignes noires, sobre */
-.st-key-terrain_rcsc{max-width:880px;margin:0 auto;padding:2.4rem 2.6rem;gap:1.9rem;background:#fff url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 68 105" preserveAspectRatio="none"%3E%3Cg stroke="%23111" stroke-width="1.4" fill="none" vector-effect="non-scaling-stroke"%3E%3Crect x="1" y="1" width="66" height="103"/%3E%3Cline x1="1" y1="52.5" x2="67" y2="52.5"/%3E%3Ccircle cx="34" cy="52.5" r="9.15"/%3E%3Crect x="13.84" y="1" width="40.32" height="16.5"/%3E%3Crect x="24.84" y="1" width="18.32" height="5.5"/%3E%3Crect x="13.84" y="87.5" width="40.32" height="16.5"/%3E%3Crect x="24.84" y="98.5" width="18.32" height="5.5"/%3E%3Cpath d="M26.69 17.5 A9.15 9.15 0 0 0 41.31 17.5"/%3E%3Cpath d="M26.69 87.5 A9.15 9.15 0 0 1 41.31 87.5"/%3E%3C/g%3E%3Cg fill="%23111"%3E%3Ccircle cx="34" cy="52.5" r="0.5"/%3E%3Ccircle cx="34" cy="12" r="0.4"/%3E%3Ccircle cx="34" cy="93" r="0.4"/%3E%3C/g%3E%3C/svg%3E') center/100% 100% no-repeat;--encre:#111;--encre-2:#333;--encre-3:#666;color:#111;}
-[class*="st-key-case_rcsc_"]{background:#fff;}
+/* 09/12/2026 (V2) : equipe type sur un terrain dessine -- fond blanc, traits noirs fins, bandes de tonte
+   a peine visibles ; rond et arcs a taille fixe (les lignes droites, elles, suivent la taille du bloc) */
+.st-key-terrain_rcsc{max-width:900px;margin:.4rem auto 0;padding:2.6rem 2.8rem;gap:2.1rem;border-radius:6px;background:url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"%3E%3Ccircle cx="50" cy="50" r="49" fill="none" stroke="%231a1a1a" stroke-width="1.05"/%3E%3Ccircle cx="50" cy="50" r="1.6" fill="%231a1a1a"/%3E%3C/svg%3E') center/160px 160px no-repeat,url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 34"%3E%3Cpath d="M1 1 A80 80 0 0 0 129 1" fill="none" stroke="%231a1a1a" stroke-width="1.6"/%3E%3C/svg%3E') center 15.7%/130px 34px no-repeat,url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 34"%3E%3Cpath d="M1 33 A80 80 0 0 1 129 33" fill="none" stroke="%231a1a1a" stroke-width="1.6"/%3E%3C/svg%3E') center 84.3%/130px 34px no-repeat,url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"%3E%3Cg stroke="%231a1a1a" stroke-width="0.18" fill="none"%3E%3Crect x="0.6" y="0.6" width="98.8" height="98.8"/%3E%3Cline x1="0.6" y1="50" x2="99.4" y2="50"/%3E%3Crect x="20.35" y="0.6" width="59.3" height="15.1"/%3E%3Crect x="36.5" y="0.6" width="27" height="5"/%3E%3Crect x="20.35" y="84.3" width="59.3" height="15.1"/%3E%3Crect x="36.5" y="94.4" width="27" height="5"/%3E%3C/g%3E%3C/svg%3E') center/100% 100% no-repeat,linear-gradient(#f6f6f4 50%,#fff 50%) 0 0/100% 20% repeat-y,#fff;--encre:#111;--encre-2:#3a3a3a;--encre-3:#777;color:#111;}
+[class*="st-key-case_rcsc_"]{background:#fff;border:1px solid #1a1a1a!important;border-radius:6px;padding:.6rem .55rem .25rem!important;gap:.1rem;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,.06);}
+[class*="st-key-case_rcsc_"] p{margin-bottom:.1rem;}
+[class*="st-key-case_rcsc_"] .rcsc-case{margin-bottom:.1rem;}
+[class*="st-key-case_rcsc_"] .rcsc-meta{margin:.05rem 0 .1rem;}
+[class*="st-key-case_rcsc_"] .stButton{display:flex;justify-content:center;}
+[class*="st-key-case_rcsc_"] .stButton button p{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;}
 .rcsc-vide span{font-size:.66rem;letter-spacing:.06em;color:var(--encre-3);}
 /* tri & listes : nom du joueur cliquable (bouton tertiaire) en titre de la fiche resume */
 [class*="st-key-tri_nom_"] button{padding:0;min-height:0;justify-content:flex-start;}
@@ -6947,8 +6953,8 @@ def _carte_poste(col, titre: str, joueur, saison_choisie: str) -> None:
             f"<br>{joueur.minutes:,.0f} min · {n_(joueur.age, '{:.0f}')} ans"
             f"<br>{COURT} <b>{n_(joueur.score)}</b> · perf {n_(joueur.performance)}</div>"
             .replace(",", " "), unsafe_allow_html=True)
-        if st.button("Fiche", key=f"rcsc_{saison_choisie}_{joueur.playerId}_{joueur.position}",
-                     width="stretch"):
+        if st.button("Fiche →", key=f"rcsc_{saison_choisie}_{joueur.playerId}_{joueur.position}",
+                     type="tertiary"):
             st.session_state["_archetype_a_appliquer"] = joueur.archetype
             st.query_params["fiche"] = "~".join(str(v) for v in (
                 int(joueur.playerId), int(joueur.squadId), int(joueur.iterationId),
