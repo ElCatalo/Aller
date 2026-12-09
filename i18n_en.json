@@ -1372,7 +1372,12 @@
 "**Similarité** : 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard. Elle dit que deux joueurs se ressemblent, pas que l'un vaut l'autre. 👉 Coche une ligne pour ouvrir sa fiche.": "**Similarity**: 100 = identical, 50 = as close as two random players of the position. It says two players are alike, not that one is worth the other. 👉 Tick a row to open his card.",
 "Les joueurs du même poste qui lui ressemblent le plus, d'abord sur ses qualités (ses meilleurs piliers), en tenant compte du niveau du club.": "Players in the same position who resemble him most, first on his qualities (his best pillars), taking club level into account.",
 "Qualités strictes": "Strict qualities",
-"Ses qualités : chaque pilier compte d'autant plus qu'il y est fort (un P90 pèse environ 80 fois un P30) ; un pilier où seul l'autre joueur est fort compte un peu, pour qu'un spécialiste trouve des spécialistes et un joueur complet des joueurs complets. Qualités strictes : seules ses qualités comptent, au plus près, même si l'autre joueur est fort ailleurs. Profil complet : tous les piliers comptent autant.": "His qualities: each pillar counts more the stronger he is in it (a P90 weighs about 80 times a P30); a pillar where only the other player is strong counts a little, so that a specialist finds specialists and a complete player finds complete players. Strict qualities: only his qualities count, as closely as possible, even if the other player is strong elsewhere. Full profile: all pillars count equally."
+"Ses qualités : chaque pilier compte d'autant plus qu'il y est fort (un P90 pèse environ 80 fois un P30) ; un pilier où seul l'autre joueur est fort compte un peu, pour qu'un spécialiste trouve des spécialistes et un joueur complet des joueurs complets. Qualités strictes : seules ses qualités comptent, au plus près, même si l'autre joueur est fort ailleurs. Profil complet : tous les piliers comptent autant.": "His qualities: each pillar counts more the stronger he is in it (a P90 weighs about 80 times a P30); a pillar where only the other player is strong counts a little, so that a specialist finds specialists and a complete player finds complete players. Strict qualities: only his qualities count, as closely as possible, even if the other player is strong elsewhere. Full profile: all pillars count equally.",
+"Sim. Romsaas": "Sim. Romsaas",
+"Sim. Scheidler": "Sim. Scheidler",
+"réf.": "ref.",
+"Similarité avec Romsaas (le 10 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, niveau du club compris. 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard.": "Similarity with Romsaas (Charleroi's 10), same calculation as « Find similar profiles »: his qualities first, club level included. 100 = identical, 50 = as close as two random players of the position.",
+"Similarité avec Scheidler (le 9 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, niveau du club compris. 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard.": "Similarity with Scheidler (Charleroi's 9), same calculation as « Find similar profiles »: his qualities first, club level included. 100 = identical, 50 = as close as two random players of the position."
 },
 "f": [
 [
@@ -2150,6 +2155,26 @@
 [
 "Comparaison dans le pool **{0}**, toutes saisons ; un joueur n'apparaît qu'une fois, avec sa saison la plus ressemblante parmi celles qui passent les filtres. Poids : {1}.",
 "Comparison within the **{0}** pool, all seasons; a player appears only once, with his most similar season among those passing the filters. Weights: {1}."
+],
+[
+"Similarité {0}",
+"Similarity {0}"
+],
+[
+"réf. {0}",
+"ref. {0}"
+],
+[
+"{0} est le joueur de référence des {1}.",
+"{0} is the reference player for the {1}."
+],
+[
+"Similarité avec {0} ({1}), même calcul que « Trouver des profils similaires » : ses qualités d'abord, niveau du club compris. 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard.",
+"Similarity with {0} ({1}), same calculation as « Find similar profiles »: his qualities first, club level included. 100 = identical, 50 = as close as two random players of the position."
+],
+[
+"**Similarité {0}** : {1}/100 (réf. {2})",
+"**Similarity {0}**: {1}/100 (ref. {2})"
 ]
 ],
 "r": [

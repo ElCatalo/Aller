@@ -560,6 +560,9 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 .rcsc-meta{font-size:.73rem;line-height:1.45;color:var(--encre-2);margin:.15rem 0 .45rem;}
 .rcsc-meta b{color:var(--encre);}
 .rcsc-vide{font-family:var(--mono);color:var(--trait-fort);font-size:1.1rem;text-align:center;padding:.5rem 0 .7rem;line-height:1.3;}
+/* 09/12/2026 : equipe type sur un terrain dessine -- fond blanc, lignes noires, sobre */
+.st-key-terrain_rcsc{max-width:880px;margin:0 auto;padding:2.4rem 2.6rem;gap:1.9rem;background:#fff url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 68 105" preserveAspectRatio="none"%3E%3Cg stroke="%23111" stroke-width="1.4" fill="none" vector-effect="non-scaling-stroke"%3E%3Crect x="1" y="1" width="66" height="103"/%3E%3Cline x1="1" y1="52.5" x2="67" y2="52.5"/%3E%3Ccircle cx="34" cy="52.5" r="9.15"/%3E%3Crect x="13.84" y="1" width="40.32" height="16.5"/%3E%3Crect x="24.84" y="1" width="18.32" height="5.5"/%3E%3Crect x="13.84" y="87.5" width="40.32" height="16.5"/%3E%3Crect x="24.84" y="98.5" width="18.32" height="5.5"/%3E%3Cpath d="M26.69 17.5 A9.15 9.15 0 0 0 41.31 17.5"/%3E%3Cpath d="M26.69 87.5 A9.15 9.15 0 0 1 41.31 87.5"/%3E%3C/g%3E%3Cg fill="%23111"%3E%3Ccircle cx="34" cy="52.5" r="0.5"/%3E%3Ccircle cx="34" cy="12" r="0.4"/%3E%3Ccircle cx="34" cy="93" r="0.4"/%3E%3C/g%3E%3C/svg%3E') center/100% 100% no-repeat;--encre:#111;--encre-2:#333;--encre-3:#666;color:#111;}
+[class*="st-key-case_rcsc_"]{background:#fff;}
 .rcsc-vide span{font-size:.66rem;letter-spacing:.06em;color:var(--encre-3);}
 /* tri & listes : nom du joueur cliquable (bouton tertiaire) en titre de la fiche resume */
 [class*="st-key-tri_nom_"] button{padding:0;min-height:0;justify-content:flex-start;}
@@ -3905,6 +3908,75 @@ def section_similaires(j, cle: tuple) -> None:
     st.caption("  \n".join(notes))
 
 
+# ---------------------------------------------- similarite a un joueur de reference
+# 09/12/2026 (Alex) : chaque TEN est compare a Romsaas, chaque NINE a Scheidler
+# (fiche, fiche resume, colonnes des listes). Meme calcul que le bouton « Trouver
+# des profils similaires » dans son reglage par defaut : « Ses qualités » (modele O)
+# et niveau du club dans la similarite. Reference = la saison la plus recente du
+# joueur a ce poste avec au moins SIM_MINUTES_PLEINES minutes (a defaut, sa saison
+# la plus jouee) : elle avance seule avec la saison.
+SIM_REF = {"TEN": (127942, "Romsaas"), "NINE": (49073, "Scheidler")}
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def sim_reference(arch: str, poids: tuple = POIDS_DEFAUT) -> tuple[pd.DataFrame, str | None]:
+    """Similarite de chaque ligne du poste au joueur de reference (colonnes
+    SIM_CLE + saison + sim_ref) et la saison de reference."""
+    if arch not in SIM_REF:
+        return pd.DataFrame(), None
+    r = requete("""SELECT playerId, squadId, iterationId, position, saison, minutes_jouees AS minutes
+        FROM v_joueurs WHERE archetype = ? AND playerId = ?""", (arch, SIM_REF[arch][0]))
+    if r.empty:
+        return pd.DataFrame(), None
+    r["fin"] = r["saison"].map(fin_saison)
+    assez = r[r["minutes"] >= SIM_MINUTES_PLEINES]
+    ref = (assez.sort_values(["fin", "minutes"], ascending=False) if not assez.empty
+           else r.sort_values("minutes", ascending=False)).iloc[0]
+    sim, _ = profils_similaires((int(ref.playerId), int(ref.squadId), int(ref.iterationId), ref.position, arch),
+                                poids)
+    if sim.empty:
+        return pd.DataFrame(), str(ref.saison)
+    return sim[SIM_CLE + ["saison", "similarite"]].rename(columns={"similarite": "sim_ref"}), str(ref.saison)
+
+
+def sim_ref_valeur(arch: str, cle: tuple) -> tuple[float | None, str | None]:
+    """(similarite au joueur de reference, saison de reference) pour une ligne."""
+    t, s_ref = sim_reference(arch, cle_donnees())
+    if t.empty:
+        return None, s_ref
+    m = t[(t["playerId"] == cle[0]) & (t["squadId"] == cle[1]) & (t["iterationId"] == cle[2])
+          & (t["position"] == cle[3])]
+    return (float(m["sim_ref"].iloc[0]) if len(m) and pd.notna(m["sim_ref"].iloc[0]) else None), s_ref
+
+
+def ajouter_sim_ref(df: pd.DataFrame, arch: str) -> pd.DataFrame:
+    """Ajoute sim_romsaas (TEN) ou sim_scheidler (NINE) a un tableau de joueurs : la
+    ligne exacte (joueur, club, saison, poste) quand le tableau la porte, sinon la
+    saison la plus recente du joueur a ce poste."""
+    if arch not in SIM_REF or df.empty or "playerId" not in df:
+        return df
+    t, _ = sim_reference(arch, cle_donnees())
+    if t.empty:
+        return df
+    exacte = {(int(a), int(b), int(c), d): v for a, b, c, d, v in
+              t[SIM_CLE + ["sim_ref"]].itertuples(index=False, name=None)}
+    recente = (t.assign(_fin=t["saison"].map(fin_saison)).sort_values("_fin", ascending=False)
+               .drop_duplicates("playerId").set_index("playerId")["sim_ref"])
+
+    def valeur(r) -> float:
+        try:
+            if all(c in r.index and pd.notna(r[c]) for c in SIM_CLE):
+                k = (int(r["playerId"]), int(r["squadId"]), int(r["iterationId"]), r["position"])
+                if k in exacte:
+                    return exacte[k]
+            return float(recente.get(int(r["playerId"]), np.nan))
+        except (TypeError, ValueError):
+            return np.nan
+    df = df.copy()
+    df[f"sim_{SIM_REF[arch][1].lower()}"] = df.apply(valeur, axis=1) if len(df) else []
+    return df
+
+
 # ----------------------------------------------------------------- TransferRoom
 # Donnees TransferRoom (04/11/2026, acces temporaire, Superliga danoise) :
 # valeur estimee, contrat, salaire estime, agence, transferts. Produites par
@@ -4307,6 +4379,20 @@ def carte_joueur(j, extra=None) -> None:
                           "Impect n'est pas à jour ou que le joueur est libre : à vérifier."))
     _mets += [("Pied", j.pied_fort or "—", None, None),
               ("Taille", n_(j.taille_cm, "{:.0f} cm"), None, None)]
+    # 09/12/2026 (Alex) : similarite au joueur de reference du poste (Romsaas pour les TEN,
+    # Scheidler pour les NINE), meme calcul que « Trouver des profils similaires ».
+    if arch in SIM_REF:
+        _ref_nom = SIM_REF[arch][1]
+        if int(j.playerId) == SIM_REF[arch][0]:
+            _mets.append((f"Similarité {_ref_nom}", "réf.", None,
+                          f"{j.nom} est le joueur de référence des {arch}."))
+        else:
+            _v, _s_ref = sim_ref_valeur(arch, cle)
+            _mets.append((f"Similarité {_ref_nom}", f"{_v:.0f}" if _v is not None else "—",
+                          f"réf. {_s_ref}" if _s_ref else None,
+                          f"Similarité avec {_ref_nom} ({_s_ref}), même calcul que « Trouver des profils "
+                          "similaires » : ses qualités d'abord, niveau du club compris. 100 = identique, "
+                          "50 = aussi proches que deux joueurs du poste pris au hasard."))
     # AU PLUS 5 PAR LIGNE. Avec les trois lectures, les buts et les passes on
     # monte a 9 metriques : sur une seule ligne, Streamlit tronque les libelles
     # ET les valeurs (« S… », « 72… », « MINU… ») des 1 400 px -- illisible.
@@ -5556,6 +5642,10 @@ def fiche_resume(j, ctx: str, m=None) -> None:
             with st.container(key=f"tri_infos_{ctx}_{cle[0]}"):
                 if prof := _profils_top(cle):
                     st.markdown(f"**Profils RCSC** : {prof}")
+                if arch in SIM_REF and int(j.playerId) != SIM_REF[arch][0]:   # 09/12/2026
+                    _v, _s_ref = sim_ref_valeur(arch, cle)
+                    if _v is not None:
+                        st.markdown(f"**Similarité {SIM_REF[arch][1]}** : {_v:.0f}/100 (réf. {_s_ref})")
                 for ligne in _lignes_compactes(j, cle):
                     st.markdown(ligne)
                 if t_ := _ligne_transferroom(j.playerId):
@@ -5793,7 +5883,7 @@ def _colonnes_liste(df: pd.DataFrame, liste: bool = True) -> list[str]:
     feux_cols = [f"feu_{c_}" for c_ in TRI_FEUX]
     cols = ["choisir", "nom", *feux_cols, "age", "club", "competition", "saison", "score", "percentile", "profil_principal",
             ("score_v8" if SC == "qualite_actuelle" else "qualite"), "contrat_fin", "minutes", "pied_fort",
-            "performance", "progression", "gros_matchs", "rang_mondial", "pays", "niveau"]
+            "sim_romsaas", "sim_scheidler", "performance", "progression", "gros_matchs", "rang_mondial", "pays", "niveau"]
     if liste:
         cols += ["evalue", "note", "origine", "classe_le"]
     return [c_ for c_ in cols if c_ in df]
@@ -5839,6 +5929,13 @@ def _config_colonnes_liste(serre: bool = False) -> dict:
         "contrat_fin": st.column_config.DateColumn("Fin contrat", format="MM/YYYY", width=w["contrat"]),
         "minutes": st.column_config.NumberColumn("Minutes", format="%d", width=w["minutes"]),
         "pied_fort": st.column_config.TextColumn("Pied fort", width=w["pied"]),
+        # 09/12/2026 (Alex) : similarite au joueur de reference du poste (SIM_REF).
+        "sim_romsaas": st.column_config.NumberColumn(
+            "Sim. Romsaas", format="%.0f", width=70,
+            help="Similarité avec Romsaas (le 10 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, niveau du club compris. 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard."),
+        "sim_scheidler": st.column_config.NumberColumn(
+            "Sim. Scheidler", format="%.0f", width=70,
+            help="Similarité avec Scheidler (le 9 de Charleroi), même calcul que « Trouver des profils similaires » : ses qualités d'abord, niveau du club compris. 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard."),
         # 04/12/2026 (Alex) : percentile du score parmi tous les joueurs du poste ; suit les poids âge / niveau.
         # Somme jusqu'a « Pied fort » : 40 + 120 + 3 x 46 + 42 + 88 + 88 + 52 + 76 + 64 + 98 + 56 + 68 + 56 + 62 = 1048 px.
         "percentile": st.column_config.NumberColumn("Percentile", format="%.0f", width=w["percentile"],
@@ -5897,6 +5994,7 @@ def _trier_en_liste(exclus: list[int], ordre: str, conts: list[str]) -> None:
     for c_ in feux_cols:
         df[c_] = df[c_].map(FEUX).astype(object).where(df[c_].map(FEUX).notna(), None)
     df.insert(0, "choisir", bool(tout))
+    df = ajouter_sim_ref(df, arch)   # 09/12/2026 : Sim. Romsaas (TEN) / Scheidler (NINE)
     colonnes = _colonnes_liste(df, liste=False)
     cfg = _config_colonnes_liste()
     cfg["choisir"] = st.column_config.CheckboxColumn(
@@ -6020,6 +6118,7 @@ def vue_listes() -> None:
                 df[c_] = df[c_].map(FEUX).astype(object).where(df[c_].map(FEUX).notna(), None)
             df.insert(0, "choisir", False)
             # Σ feux retire de l'affichage (Alex, 25/11) : il reste dans le filtre et l'export.
+            df = ajouter_sim_ref(df, arch)   # 09/12/2026 : Sim. Romsaas (TEN) / Scheidler (NINE)
             colonnes = _colonnes_liste(df)   # 03/12/2026 : liste commune avec Trier en liste
             ev = st.data_editor(
                 df, hide_index=True, width="stretch", height=min(560, 38 + 35 * len(df)),
@@ -6656,6 +6755,7 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
             st.caption(f"Tri par score SkillCorner : {dict(SCK_SCORES)[sck_tri]}.")
         # 05/12/2026 (Alex) : memes colonnes, meme ordre et memes largeurs que l'onglet Listes (_colonnes_liste),
         # + Alerte et ⚠ apres le nom ; colonnes propres au poste / au scouting apres « Pied fort ».
+        res = ajouter_sim_ref(res, archetype)   # 09/12/2026 : Sim. Romsaas (TEN) / Scheidler (NINE)
         _ordre = []
         for c_ in _colonnes_liste(res, liste=False):
             _ordre += (["nom"] + _col_alerte + _col_prudence if c_ == "nom" else
@@ -6832,7 +6932,9 @@ def effectif_rcsc(saison_choisie: str, poids: tuple = POIDS_DEFAUT) -> pd.DataFr
 def _carte_poste(col, titre: str, joueur, saison_choisie: str) -> None:
     """Une case de l'equipe type. Sans joueur, la case reste visible et dit
     pourquoi -- une equipe type trouee est une information, pas un bug."""
-    with col.container(border=True):
+    # 09/12/2026 : cle = classe CSS st-key-case_rcsc_* (case blanche par-dessus les lignes du terrain)
+    _k = "".join(c if c.isascii() and c.isalnum() else "_" for c in titre)
+    with col.container(border=True, key=f"case_rcsc_{_k}"):
         st.markdown(f"<div class='rcsc-case'>{titre}</div>", unsafe_allow_html=True)
         if joueur is None:
             st.markdown("<div class='rcsc-vide'>—<br><span>aucun joueur "
@@ -7417,27 +7519,30 @@ with onglet_rcsc:
                 st.markdown("#### Équipe type 4-2-3-1")
                 st.caption("À chaque poste, le joueur qui a le plus joué **à ce poste** sur la "
                            "saison. 👉 Le bouton ouvre sa fiche complète.")
-                pris: set = set()
-                for _ligne, cases in FORMATION_4231:
-                    largeurs = []
-                    for _t, _p, places in cases:
-                        largeurs += [1] * places
-                    # centrage : marges laterales sur les lignes courtes
-                    marge = max(0, (4 - sum(1 for _ in largeurs)) / 2)
-                    cols = st.columns(([marge] if marge else []) + largeurs
-                                      + ([marge] if marge else []))
-                    i = 1 if marge else 0
-                    for titre, poste, places in cases:
-                        candidats = eff[(eff["position"] == poste)
-                                        & (~eff["playerId"].isin(pris))]
-                        for k in range(places):
-                            j = None
-                            if len(candidats) > k:
-                                j = candidats.iloc[k]
-                                pris.add(int(j.playerId))
-                            lbl = titre if places == 1 else f"{titre} {k + 1}"
-                            _carte_poste(cols[i], lbl, j, saison_rcsc)
-                            i += 1
+                # 09/12/2026 (Alex) : les joueurs poses sur un terrain dessine (CSS
+                # st-key-terrain_rcsc : lignes noires sur fond blanc).
+                with st.container(key="terrain_rcsc"):
+                    pris: set = set()
+                    for _ligne, cases in FORMATION_4231:
+                        largeurs = []
+                        for _t, _p, places in cases:
+                            largeurs += [1] * places
+                        # centrage : marges laterales sur les lignes courtes
+                        marge = max(0, (4 - sum(1 for _ in largeurs)) / 2)
+                        cols = st.columns(([marge] if marge else []) + largeurs
+                                          + ([marge] if marge else []))
+                        i = 1 if marge else 0
+                        for titre, poste, places in cases:
+                            candidats = eff[(eff["position"] == poste)
+                                            & (~eff["playerId"].isin(pris))]
+                            for k in range(places):
+                                j = None
+                                if len(candidats) > k:
+                                    j = candidats.iloc[k]
+                                    pris.add(int(j.playerId))
+                                lbl = titre if places == 1 else f"{titre} {k + 1}"
+                                _carte_poste(cols[i], lbl, j, saison_rcsc)
+                                i += 1
 
                 # ---------------- archetypes par poste ----------------
                 st.markdown("#### Nos archétypes, poste par poste")
