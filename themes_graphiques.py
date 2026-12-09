@@ -678,15 +678,16 @@ SIMILARITE = {
     "TEN": [("romsaas", "Romsaas")],
     "NINE": [("scheidler", "Scheidler")],
 }
-for _s, _nom in dict.fromkeys(r for refs in SIMILARITE.values() for r in refs):
-    _m(f"sim_{_s}", "Similarité", f"Similarité {_nom}", f"Similarity {_nom}", f"sim_{_s}",
+# _suf (et pas _s : _s est la fonction de somme des KPI, l ecraser casse toutes les metriques KPI)
+for _suf, _nom in dict.fromkeys(r for refs in SIMILARITE.values() for r in refs):
+    _m(f"sim_{_suf}", "Similarité", f"Similarité {_nom}", f"Similarity {_nom}", f"sim_{_suf}",
        f"Similarité avec {_nom}, même calcul que « Trouver des profils similaires » : ses qualités d'abord, "
        "sans le niveau du club. 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard.",
        f"Similarity with {_nom}, same calculation as « Find similar profiles »: his qualities first, without "
        "club level. 100 = identical, 50 = as close as two random players of the position.",
        unite="", source="sim", fmt=".0f")
-    _m(f"pct_sim_{_s}", "Similarité", f"Similarité {_nom} (percentile)", f"Similarity {_nom} (percentile)",
-       f"pct_sim_{_s}",
+    _m(f"pct_sim_{_suf}", "Similarité", f"Similarité {_nom} (percentile)", f"Similarity {_nom} (percentile)",
+       f"pct_sim_{_suf}",
        f"Percentile de la similarité avec {_nom} parmi les joueurs du poste (900 minutes et plus, toutes saisons).",
        f"Percentile of the similarity with {_nom} among players of the position (900 minutes or more, all seasons).",
        unite="", source="sim", fmt=".0f")
