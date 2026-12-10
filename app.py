@@ -1873,6 +1873,7 @@ exclure_top5 = st.sidebar.checkbox("Exclure les 5 grands championnats", value=Fa
 # ils restent dans la liste.
 exclure_mls = st.sidebar.checkbox("Exclure la MLS", value=False)
 # 04/12/2026 (Alex) : championnats exclusivement composes d'equipes de jeunes (LIGUES_JEUNES)
+_zone_non_appr = st.sidebar.container()   # 10/12/2026 : case « non appréciés », remplie apres sql_listes
 exclure_jeunes = st.sidebar.checkbox("Exclure les championnats de jeunes", value=False,
                                      help="Retire les championnats réservés aux équipes de jeunes (U17 à U23, Primavera, Premier League 2…). MLS Next Pro, Regionalliga et autres championnats seniors avec des équipes réserves restent.")
 pays_dispo = sorted([p for p in comp_df["pays"].dropna().unique()])
@@ -1939,6 +1940,9 @@ def con_listes():
         candidats VARCHAR, categorie_importee VARCHAR, maj_le TIMESTAMP)""")
     # Feux de decision des listes (25/11/2026) : un avis vert / orange / rouge par
     # joueur et par critere (TRI_FEUX), partage entre tous les comptes.
+    # Reglages communs de l'app (10/12/2026) : liste des championnats non apprecies (JSON).
+    c.execute("""CREATE TABLE IF NOT EXISTS parametres_app (
+        cle VARCHAR, valeur VARCHAR, modifie_le TIMESTAMP, modifie_par VARCHAR)""")
     c.execute("""CREATE TABLE IF NOT EXISTS tri_feux (
         playerId BIGINT, critere VARCHAR, feu VARCHAR, modifie_le TIMESTAMP, modifie_par VARCHAR)""")
     return c
@@ -1970,6 +1974,72 @@ def sql_listes(sql: str, params: list = ()) -> list[tuple]:
 
 
 _txt = lambda v: None if pd.isna(v) else str(v)
+
+# 10/12/2026 (Alex) : championnats hors de nos marches, liste par defaut (releves dans la base le
+# 10/12/2026) : divisions inferieures americaines, 2es divisions d'Amerique latine hors Bresil,
+# 2e division islandaise, Arabie saoudite (les deux divisions). Variantes Clausura / II ajoutees
+# d'avance (meme championnat, autre moitie de saison). Modifiable dans l'app (parametres_app).
+LIGUES_NON_APPRECIEES_DEFAUT = [
+    "MLS Next Pro", "USL Championship", "USL League One",
+    "Primera Nacional",                                                    # Argentine D2
+    "Torneo DIMAYOR I", "Torneo DIMAYOR II",                               # Colombie D2
+    "Liga de Expansión MX Apertura", "Liga de Expansión MX Clausura",      # Mexique D2
+    "Lengjudeild",                                                         # Islande D2
+    "Saudi Pro League", "Saudi First Division League",
+]
+_CLE_NON_APPR = "ligues_non_appreciees"
+
+
+def ligues_non_appreciees() -> list[str]:
+    """Liste enregistree (base des listes), lue une fois par session ; defaut sinon.
+    Base injoignable : on garde la liste par defaut plutot que de bloquer la barre laterale."""
+    if "_ligues_non_appr" not in st.session_state:
+        liste = LIGUES_NON_APPRECIEES_DEFAUT
+        try:
+            r = sql_listes("SELECT valeur FROM parametres_app WHERE cle=? ORDER BY modifie_le DESC LIMIT 1",
+                           [_CLE_NON_APPR])
+            if r:
+                liste = json.loads(r[0][0])
+        except Exception:
+            pass
+        st.session_state["_ligues_non_appr"] = list(liste)
+    return st.session_state["_ligues_non_appr"]
+
+
+def ligues_non_appreciees_enregistrer(liste: list[str]) -> None:
+    liste = sorted(set(liste))
+    sql_listes("DELETE FROM parametres_app WHERE cle=?", [_CLE_NON_APPR])
+    sql_listes("INSERT INTO parametres_app (cle, valeur, modifie_le, modifie_par) VALUES (?,?,now(),?)",
+               [_CLE_NON_APPR, json.dumps(liste, ensure_ascii=False), st.session_state.get("connecte", "?")])
+    st.session_state["_ligues_non_appr"] = liste
+    st.session_state.pop("lna_choix", None)    # le menu repart de la liste enregistree
+
+
+def _aide_non_appr() -> str:
+    """Aide au survol : la liste en cours, championnat par championnat."""
+    lna = ligues_non_appreciees()
+    return (tr("Championnats retirés (liste modifiable avec « ✏️ Modifier la liste » sous la case) :")
+            + "\n\n" + ("\n".join(f"- {c_}" for c_ in sorted(lna)) if lna else tr("(liste vide)")))
+
+
+with _zone_non_appr:
+    exclure_non_appr = st.checkbox("Exclure les championnats non appréciés", value=False,
+                                   help=_aide_non_appr())
+with _zone_non_appr.popover("✏️ Modifier la liste", width="stretch"):
+    _lna = ligues_non_appreciees()
+    _lna_choix = st.multiselect("Championnats non appréciés", sorted(set(comp_df["competition"].dropna()) | set(_lna)),
+                                default=sorted(_lna), key="lna_choix",
+                                help="Ajoute ou retire des championnats, puis enregistre. La liste est commune "
+                                     "à tous les comptes.")
+    _l1, _l2 = st.columns(2)
+    if _l1.button("Enregistrer", key="lna_ok", type="primary", width="stretch",
+                  disabled=sorted(_lna_choix) == sorted(_lna)):
+        ligues_non_appreciees_enregistrer(_lna_choix)
+        st.rerun()
+    if _l2.button("Liste par défaut", key="lna_defaut", width="stretch",
+                  disabled=sorted(_lna) == sorted(LIGUES_NON_APPRECIEES_DEFAUT)):
+        ligues_non_appreciees_enregistrer(LIGUES_NON_APPRECIEES_DEFAUT)
+        st.rerun()
 
 
 def listes_noms() -> list[str]:
@@ -2329,6 +2399,9 @@ if exclure_top5:
                  "WHERE top5_europe AND saison = (SELECT max(saison) FROM v_joueurs WHERE top5_europe))")
 if exclure_mls:
     where.append("competition <> 'Major League Soccer'")
+if exclure_non_appr and ligues_non_appreciees():
+    where.append(f"competition NOT IN ({','.join('?' * len(ligues_non_appreciees()))})")
+    params += ligues_non_appreciees()
 if exclure_jeunes:
     where.append(f"competition NOT IN ({','.join('?' * len(LIGUES_JEUNES))})"); params += LIGUES_JEUNES
 if pays:
@@ -3889,6 +3962,8 @@ def section_similaires(j, cle: tuple) -> None:
     # 09/12/2026 (Alex) : memes filtres que la barre laterale et l'onglet Pression -- la MLS seule
     # (MLS Next Pro et USL restent), championnats de jeunes (LIGUES_JEUNES), fin de contrat.
     sans_mls = f4.checkbox("Exclure la MLS", key=f"sim_mls_{cle}")
+    sans_non_appr = f4.checkbox("Exclure les championnats non appréciés", key=f"sim_nonappr_{cle}",
+                                help=_aide_non_appr())
     sans_jeunes = f4.checkbox("Exclure les championnats de jeunes", key=f"sim_jeunes_{cle}",
                               help="Retire les championnats réservés aux équipes de jeunes (U17 à U23, "
                                    "Primavera, Premier League 2…).")
@@ -3918,6 +3993,8 @@ def section_similaires(j, cle: tuple) -> None:
         vue = vue[~vue["top5_europe"].fillna(False).astype(bool)]
     if sans_mls:
         vue = vue[vue["competition"] != "Major League Soccer"]
+    if sans_non_appr:
+        vue = vue[~vue["competition"].isin(ligues_non_appreciees())]
     if sans_jeunes:
         vue = vue[~vue["competition"].isin(LIGUES_JEUNES)]
     if "contrat_fin" in vue:
@@ -3935,7 +4012,7 @@ def section_similaires(j, cle: tuple) -> None:
     # Le compteur repart a SIM_PAGE des qu'un reglage change (signature des reglages).
     k_n, k_sig = f"sim_n_{cle}", f"sim_sig_{cle}"
     sig = repr((mode, mode_club, bornes, saisons_sim, age_sim, min_sim, sans_top5, sans_mls, sans_jeunes,
-                plage_sim, sans_date_sim, sans_dep_sim))
+                sans_non_appr and tuple(ligues_non_appreciees()), plage_sim, sans_date_sim, sans_dep_sim))
     if st.session_state.get(k_sig) != sig or k_n not in st.session_state:
         st.session_state[k_sig], st.session_state[k_n] = sig, SIM_PAGE
     n_tot = len(vue)
@@ -7344,6 +7421,7 @@ def vue_pression() -> None:
     sans_top5 = g3.checkbox("Sans les 5 grands championnats", key="pr_top5")
     # La MLS seule, comme dans la barre laterale : MLS Next Pro et les USL restent.
     sans_mls = g3.checkbox("Exclure la MLS", key="pr_mls")
+    sans_non_appr = g3.checkbox("Exclure les championnats non appréciés", key="pr_nonappr", help=_aide_non_appr())
     sans_jeunes = g3.checkbox("Exclure les championnats de jeunes", key="pr_jeunes", help="Retire les championnats réservés aux équipes de jeunes (U17 à U23, Primavera, Premier League 2…). MLS Next Pro, Regionalliga et autres championnats seniors avec des équipes réserves restent.")
     ajuste = g4.toggle("Ajusté au contexte de la JPL", value=True, key="pr_ajuste",
                        help="Chaque valeur est ramenée à ce qu'elle vaudrait en JPL, d'après l'effet mesuré "
@@ -7373,6 +7451,8 @@ def vue_pression() -> None:
         v = v[~v["top5_europe"].fillna(False).astype(bool)]
     if sans_mls:
         v = v[v["competition"] != "Major League Soccer"]
+    if sans_non_appr:
+        v = v[~v["competition"].isin(ligues_non_appreciees())]
     if sans_jeunes:
         v = v[~v["competition"].isin(LIGUES_JEUNES)]
     _fin = pd.to_datetime(v["contrat_fin"], errors="coerce")

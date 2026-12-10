@@ -1460,7 +1460,14 @@
 "Percentile de la similarité avec Scheidler parmi les joueurs du poste (900 minutes et plus, toutes saisons).": "Percentile of the similarity with Scheidler among players of the position (900 minutes or more, all seasons).",
 "Percentile de la similarité parmi tous les joueurs du poste (900 minutes et plus, toutes saisons, avant les filtres) : P95 = plus proche de lui que 95 % des joueurs du poste. Suit le mode de ressemblance et le choix du niveau du club.": "Percentile of the similarity among all players of the position (900 minutes or more, all seasons, before filters): P95 = closer to him than 95 % of players of the position. Follows the resemblance mode and the club level choice.",
 "Exporter tout le tri (Excel, tous postes)": "Export all sorting (Excel, all positions)",
-"Tous les joueurs classés, à tous les postes et dans toutes les listes (identifiant Impect, poste, liste, source, dates).": "All sorted players, for every position and every list (Impect id, position, list, source, dates)."
+"Tous les joueurs classés, à tous les postes et dans toutes les listes (identifiant Impect, poste, liste, source, dates).": "All sorted players, for every position and every list (Impect id, position, list, source, dates).",
+"Exclure les championnats non appréciés": "Exclude unwanted leagues",
+"Championnats retirés (liste modifiable avec « ✏️ Modifier la liste » sous la case) :": "Leagues removed (list editable with « ✏️ Edit the list » under the box):",
+"(liste vide)": "(empty list)",
+"✏️ Modifier la liste": "✏️ Edit the list",
+"Championnats non appréciés": "Unwanted leagues",
+"Ajoute ou retire des championnats, puis enregistre. La liste est commune à tous les comptes.": "Add or remove leagues, then save. The list is shared by all accounts.",
+"Liste par défaut": "Default list"
 },
 "f": [
 [
