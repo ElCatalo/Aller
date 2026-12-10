@@ -6215,6 +6215,13 @@ def vue_listes() -> None:
     arch = archetype
     st.markdown(f"#### Listes · {arch} — {ARCHETYPES[arch]}")
     _bloc_screening()
+    # 10/12/2026 (Alex) : export de tout le tri (tous postes, toutes les listes), pour l'analyse
+    # des championnats « non appreciés » (part de Neutre / Pas assez fort par championnat).
+    st.download_button("Exporter tout le tri (Excel, tous postes)",
+                       en_excel(tri_places(None).astype({"ajoute_le": str, "modifie_le": str}), "tri"),
+                       "tri_tous_postes.xlsx", key="tri_xls_tout",
+                       help="Tous les joueurs classés, à tous les postes et dans toutes les listes "
+                            "(identifiant Impect, poste, liste, source, dates).")
     places = tri_places(arch).rename(columns={"nom": "nom_liste", "club": "club_liste"})
     # Feux et leur total (🔴 0, 🟠 1, 🟢 2 ; total vide si aucun feu pose), puis filtres.
     places = places.merge(tri_feux(places["playerId"]), on="playerId", how="left")

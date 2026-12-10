@@ -1458,7 +1458,9 @@
 "Similarité avec Scheidler, même calcul que « Trouver des profils similaires » : ses qualités d'abord, sans le niveau du club. 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard.": "Similarity with Scheidler, same calculation as « Find similar profiles »: his qualities first, without club level. 100 = identical, 50 = as close as two random players of the position.",
 "Similarité Scheidler (percentile)": "Similarity Scheidler (percentile)",
 "Percentile de la similarité avec Scheidler parmi les joueurs du poste (900 minutes et plus, toutes saisons).": "Percentile of the similarity with Scheidler among players of the position (900 minutes or more, all seasons).",
-"Percentile de la similarité parmi tous les joueurs du poste (900 minutes et plus, toutes saisons, avant les filtres) : P95 = plus proche de lui que 95 % des joueurs du poste. Suit le mode de ressemblance et le choix du niveau du club.": "Percentile of the similarity among all players of the position (900 minutes or more, all seasons, before filters): P95 = closer to him than 95 % of players of the position. Follows the resemblance mode and the club level choice."
+"Percentile de la similarité parmi tous les joueurs du poste (900 minutes et plus, toutes saisons, avant les filtres) : P95 = plus proche de lui que 95 % des joueurs du poste. Suit le mode de ressemblance et le choix du niveau du club.": "Percentile of the similarity among all players of the position (900 minutes or more, all seasons, before filters): P95 = closer to him than 95 % of players of the position. Follows the resemblance mode and the club level choice.",
+"Exporter tout le tri (Excel, tous postes)": "Export all sorting (Excel, all positions)",
+"Tous les joueurs classés, à tous les postes et dans toutes les listes (identifiant Impect, poste, liste, source, dates).": "All sorted players, for every position and every list (Impect id, position, list, source, dates)."
 },
 "f": [
 [
