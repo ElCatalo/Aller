@@ -1435,7 +1435,10 @@ VUE_GRAPH = bool(onglet_graph.open)
 with st.sidebar:
     marque("Scouting · Impect", hauteur=46)
     rayures(fine=True)
-    st.caption(f"Données du {genere_le} · {st.session_state['connecte']}")
+    # 11/12/2026 (Alex) : date au format européen (11-12-2026 04:39), la base stocke 2026-12-11 04:39
+    _gl = pd.to_datetime(genere_le, errors="coerce")
+    _gl = genere_le if pd.isna(_gl) else f"{_gl:%d-%m-%Y %H:%M}"
+    st.caption(f"Données du {_gl} · {st.session_state['connecte']}")
     bouton_langue("langue_barre")
     if st.button("Se déconnecter", width="stretch"):
         _langue = st.session_state.get("langue")
