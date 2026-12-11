@@ -1758,6 +1758,35 @@ else:
             help=RECHERCHES_TYPES_AIDE[archetype])
         recherche_type = RECHERCHES_TYPES[archetype].get(_rt)
     saison = st.sidebar.multiselect("Saison", saisons, default=[s for s in saisons if s in ("26/27", "2026")])
+# 11/12/2026 (Alex) : comparer la fiche resume de deux joueurs, depuis n'importe ou. Panier de 2 joueurs
+# en session ; la vue de comparaison passe par ?comparer=cleX|cleY (lien partageable, prime sur ?fiche=).
+def _cle_texte(cle) -> str:
+    return "~".join(str(v) for v in cle)
+
+
+def cmp_ouvrir(panier) -> None:
+    if "fiche" in st.query_params:
+        del st.query_params["fiche"]
+    st.query_params["comparer"] = "|".join(_cle_texte(c) for c, _ in panier)
+
+
+def cmp_ajouter(pid, sid, iid, pos, arch, nom) -> None:
+    """Ajoute un joueur-saison-poste au panier (2 au plus, le plus ancien sort) ; au 2e, ouvre la comparaison."""
+    cle = (int(pid), int(sid), int(iid), str(pos), str(arch))
+    panier = [p for p in st.session_state.get("cmp_panier", []) if tuple(p[0]) != cle]
+    panier = (panier + [(cle, str(nom))])[-2:]
+    st.session_state["cmp_panier"] = panier
+    if len(panier) == 2:
+        cmp_ouvrir(panier)
+    st.rerun()
+
+
+def bouton_comparer(pid, sid, iid, pos, arch, nom, key: str, libelle: str = "⚖️") -> None:
+    if st.button(libelle, key=f"cmp_{key}", type="tertiary" if libelle == "⚖️" else "secondary",
+                 help="Comparer avec un autre joueur : ajoute-le à la comparaison (2 joueurs)"):
+        cmp_ajouter(pid, sid, iid, pos, arch, nom)
+
+
 recherche = st.sidebar.text_input(
     "Recherche par nom", placeholder="ex. Guiagon",
     help="Cherche dans TOUS les postes. Les résultats s'affichent juste en dessous : "
@@ -1843,7 +1872,11 @@ elif recherche and len(recherche.strip()) >= 2:
             for _r in _trouves.head(20).itertuples():
                 _ici = _r.archetype == archetype
                 _sc = f"{_r.score:.0f}" if pd.notna(_r.score) else "—"
-                if st.button(
+                _cb, _cc = st.columns([6, 1], gap="small", vertical_alignment="center")
+                with _cc:
+                    bouton_comparer(_r.playerId, _r.squadId, _r.iterationId, _r.position, _r.archetype, _r.nom,
+                                    key=f"go_{_r.playerId}_{_r.squadId}_{_r.iterationId}_{_r.archetype}")
+                if _cb.button(
                         f"{'📍 ' if _ici else ''}{_r.nom} · **{_r.archetype}** — {_r.club} "
                         f"({_r.saison}) · {_sc}",
                         key=f"go_{_r.playerId}_{_r.squadId}_{_r.iterationId}_{_r.archetype}",
@@ -1861,6 +1894,24 @@ elif recherche and len(recherche.strip()) >= 2:
                     st.rerun()
             if len(_trouves) > 20:
                 st.caption(f"…et {len(_trouves) - 20} autres : précise le nom.")
+
+if _panier_cmp := st.session_state.get("cmp_panier"):
+    with st.sidebar.container(border=True):
+        st.markdown("**⚖️ Comparaison**")
+        for _i, (_c, _n) in enumerate(_panier_cmp):
+            _ca, _cr = st.columns([6, 1], gap="small", vertical_alignment="center")
+            _ca.caption(f"{'XY'[_i]} · **{_n}** · {_c[4]}")
+            if _cr.button("✕", key=f"cmp_retirer_{_i}", type="tertiary", help="Retirer de la comparaison"):
+                st.session_state["cmp_panier"] = [p for k, p in enumerate(_panier_cmp) if k != _i]
+                if "comparer" in st.query_params:
+                    del st.query_params["comparer"]
+                st.rerun()
+        if len(_panier_cmp) == 2:
+            if st.button("Comparer", key="cmp_ouvrir", type="primary", width="stretch"):
+                cmp_ouvrir(_panier_cmp)
+                st.rerun()
+        else:
+            st.caption("Ajoute un 2e joueur : bouton ⚖️ d'une fiche ou d'un résultat de recherche.")
 
 # 04/12/2026 (Alex) : championnats exclusivement composes d'equipes de jeunes (releves dans la base le 04/12/2026).
 # MLS Next Pro, Regionalliga, PostNord-ligaen n'y sont pas : equipes reserves melangees a des equipes seniors.
@@ -2613,6 +2664,8 @@ def lignes_forme_etendue(cle: tuple, competition: str) -> pd.DataFrame:
 
 def ouvrir_fiche(player_id, squad_id, iteration_id, position, arch) -> None:
     """Ouvre la fiche d'une autre saison. Le lien reste partageable (?fiche=...)."""
+    if "comparer" in st.query_params:            # 11/12/2026 : depuis la comparaison, la fiche prend la main
+        del st.query_params["comparer"]
     st.query_params["fiche"] = "~".join(
         str(v) for v in (int(player_id), int(squad_id), int(iteration_id), position, arch))
     st.rerun()
@@ -4527,7 +4580,9 @@ def carte_joueur(j, extra=None) -> None:
     # En-tete de fiche : identifiant du poste en micro-titre, nom en grand,
     # rayures, puis la ligne de contexte -- meme grammaire que les classements.
     st.markdown(f"#### Fiche joueur · {arch}")
-    st.markdown(f"## {j.nom}")
+    with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
+        st.markdown(f"## {j.nom}", width="content")
+        bouton_comparer(*cle, j.nom, key=f"fiche_{_cle_texte(cle)}", libelle="⚖️ Comparer")
     if j.position in POSTES_REGROUPES:
         st.caption(f"➕ Fiche regroupée : {POSTES_REGROUPES[j.position]} additionnés (aucun des deux "
                    "n'atteint 400 minutes seul). Classée parmi les fiches du poste sans en faire partie ; "
@@ -5860,6 +5915,8 @@ def fiche_resume(j, ctx: str, m=None) -> None:
                              help="Ouvrir la fiche complète"):
                     _tri_ouvrir(j)
                 _bouton_copier(str(j.nom))
+                if not ctx.startswith("cmp"):
+                    bouton_comparer(*cle, j.nom, key=f"{ctx}_{_cle_texte(cle)}")
             lieu = f"{j.club} · {j.competition}"
             if pd.notna(j.pays):
                 lieu += f" ({j.pays}" + (f", D{int(j.niveau)})" if pd.notna(j.niveau) else ")")
@@ -5928,6 +5985,114 @@ def fiche_resume(j, ctx: str, m=None) -> None:
             _heatmap_compacte(j, f"{ctx}_{cle[0]}")
             if legende_feux:
                 st.caption("🟢 🟠 🔴 Défense de l'équipe : clique sur positionnement défensif pour sa fiche.")
+
+
+def _cmp_tableau(x, y) -> pd.DataFrame:
+    """Tableau cote a cote ; ▲ marque le meilleur des deux quand la comparaison a un sens."""
+    def val(v, fmt="{:.0f}"):
+        return n_(v, fmt) if pd.notna(v) else "—"
+
+    def contrat(j):
+        f = pd.to_datetime(j.get("contrat_fin"), errors="coerce")
+        return f"{f:%m/%Y}" if pd.notna(f) else "—"
+
+    lignes = []
+
+    def ajouter(lab, vx, vy, sens=None, fmt="{:.0f}"):
+        """sens : +1 plus haut = mieux, -1 plus bas = mieux, None = pas de meilleur."""
+        def txt(v):
+            return v if isinstance(v, str) and v.strip() else "—"
+        tx, ty = (val(vx, fmt), val(vy, fmt)) if fmt else (txt(vx), txt(vy))
+        if sens and pd.notna(vx) and pd.notna(vy) and vx != vy:
+            if (vx > vy) == (sens > 0):
+                tx += " ▲"
+            else:
+                ty += " ▲"
+        lignes.append((lab, tx, ty))
+
+    ajouter("Club", x.club, y.club, fmt=None)
+    ajouter("Championnat", x.competition, y.competition, fmt=None)
+    ajouter("Saison", x.saison, y.saison, fmt=None)
+    ajouter("Poste", f"{x.poste} · {x.archetype_courant}", f"{y.poste} · {y.archetype_courant}", fmt=None)
+    # Score, percentile, performance, rang et piliers sont calcules dans le poste : ▲ seulement a poste egal.
+    meme_poste = x.archetype_courant == y.archetype_courant
+    sens = +1 if meme_poste else None
+    ajouter(f"{COURT} saison", x.score, y.score, sens, "{:.1f}")
+    ajouter("Percentile saison", x.percentile, y.percentile, sens)
+    ajouter("Performance", x.performance, y.performance, sens, "{:.1f}")
+    ajouter("Qualité actuelle", x.get("qualite"), y.get("qualite"), sens, "{:.1f}")
+    ajouter("Rang mondial", x.rang_mondial, y.rang_mondial, -1 if meme_poste else None)
+    ajouter("Âge", x.age, y.age, fmt="{:.1f}")
+    ajouter("Minutes", x.minutes, y.minutes)
+    ajouter("Matchs", x.matchs, y.matchs)
+    ajouter("Fin de contrat", contrat(x), contrat(y), fmt=None)
+    ajouter("Taille", x.taille_cm, y.taille_cm, fmt="{:.0f} cm")
+    ajouter("Pied", x.pied_fort, y.pied_fort, fmt=None)
+    cx = (int(x.playerId), int(x.squadId), int(x.iterationId), x.position, x.archetype_courant)
+    cy = (int(y.playerId), int(y.squadId), int(y.iterationId), y.position, y.archetype_courant)
+    ajouter("Profils RCSC", _profils_top(cx), _profils_top(cy), fmt=None)
+    for col, lab in (("pivot_score_pct", "Pivot aérien (percentile)"), ("cpa_centreur_score_pct", "CPA centreur (percentile)"),
+                     ("cpa_receveur_score_pct", "CPA receveur (percentile)"),
+                     ("cpa_cfd_score_pct", "CPA coup franc (percentile)")):
+        if pd.notna(x.get(col)) or pd.notna(y.get(col)):
+            ajouter(lab, x.get(col), y.get(col), +1)
+    # Piliers ajustes au niveau du club, comme dans la fiche (percentile du poste)
+    pil = {}
+    for k, c in enumerate((cx, cy)):
+        p = requete("""SELECT pilier, percentile, poids FROM fait_pilier
+            WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?
+            ORDER BY poids DESC""", c)
+        if not p.empty:
+            p = ajuster_piliers(p, tuple(c))
+            for nom, v in zip(noms_piliers(p["pilier"], c[4]), p["percentile"]):   # memes noms que le graphe
+                pil.setdefault(nom, [None, None])[k] = v
+    if pil:
+        lignes.append(("Piliers (percentile du poste)", "", ""))
+        for nom, (vx, vy) in pil.items():
+            ajouter(f"   {nom}", vx, vy, +1 if meme_poste else None)
+    return pd.DataFrame(lignes, columns=["Critère", "X", "Y"])
+
+
+def vue_comparaison(param: str) -> None:
+    """11/12/2026 (Alex) : deux fiches resume face a face (?comparer=cleX|cleY)."""
+    cles = []
+    for morceau in param.split("|")[:2]:
+        try:
+            p_, s_, i_, pos_, a_ = morceau.split("~")
+            cles.append((int(p_), int(s_), int(i_), pos_, a_))
+        except ValueError:
+            pass
+    lignes = [requete(f"""SELECT {CHAMPS} FROM v_joueurs WHERE playerId=? AND squadId=? AND iterationId=?
+        AND position=? AND archetype=? LIMIT 1""", c) for c in cles]
+    b1, b2, _ = st.columns([1.2, 1.2, 6])
+    if b1.button("← Retour", key="cmp_retour", width="stretch"):
+        del st.query_params["comparer"]
+        st.rerun()
+    if len(cles) < 2 or any(l_.empty for l_ in lignes):
+        st.error("Comparaison introuvable : le lien vient peut-être d'avant une mise à jour des données.")
+        return
+    if b2.button("⇄ Inverser", key="cmp_inverser", width="stretch"):
+        st.query_params["comparer"] = "|".join(_cle_texte(c) for c in cles[::-1])
+        st.session_state["cmp_panier"] = st.session_state.get("cmp_panier", [])[::-1]
+        st.rerun()
+    x, y = lignes[0].iloc[0], lignes[1].iloc[0]
+    st.markdown("#### Comparaison")
+    st.markdown(f"## {x.nom} · {y.nom}")
+    if x.archetype_courant != y.archetype_courant:
+        st.caption("⚠️ Postes différents : score, percentile et piliers sont calculés chacun dans son poste ; "
+                   "les piliers ne se comparent pas ligne à ligne.")
+    tab = _cmp_tableau(x, y)
+    nx, ny = str(x.nom), str(y.nom)
+    if nx == ny:
+        nx, ny = f"{nx} ({x.saison}, {x.club})", f"{ny} ({y.saison}, {y.club})"
+    st.dataframe(tab.rename(columns={"X": f"X · {nx}", "Y": f"Y · {ny}"}), hide_index=True, width="stretch",
+                 height=min(36 * (len(tab) + 1) + 4, 900))
+    st.caption("▲ = meilleur des deux (score, percentiles, piliers). Piliers ajustés au niveau du club, comme dans "
+               "la fiche.")
+    st.markdown("**X**")
+    fiche_resume(x, "cmpX")
+    st.markdown("**Y**")
+    fiche_resume(y, "cmpY")
 
 
 def _carte_minimale(m) -> None:
@@ -6856,6 +7021,7 @@ def vue_graphiques() -> None:
 
 club_param = st.query_params.get("club")
 fiche_param = st.query_params.get("fiche")
+cmp_param = st.query_params.get("comparer")   # 11/12/2026
 
 # Chaque vue s'affiche dans l'onglet ouvert. Une fiche ou un effectif ouvert
 # depuis le Monitoring y reste : le bouton retour ramene au classement.
@@ -6874,7 +7040,9 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
     # ----------------------------------------------------------------- vue fiche
     # Ouverte depuis "Ses autres saisons" : prime sur la vue club et la recherche,
     # le bouton retour ramene la ou l'on etait (effectif du club ou recherche).
-    if fiche_param:
+    if cmp_param:
+        vue_comparaison(cmp_param)
+    elif fiche_param:
         try:
             _p, _s, _i, _pos, _a = fiche_param.split("~")
             cle_fiche = (int(_p), int(_s), int(_i), _pos, _a)

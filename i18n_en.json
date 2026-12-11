@@ -1467,7 +1467,27 @@
 "✏️ Modifier la liste": "✏️ Edit the list",
 "Championnats non appréciés": "Unwanted leagues",
 "Ajoute ou retire des championnats, puis enregistre. La liste est commune à tous les comptes.": "Add or remove leagues, then save. The list is shared by all accounts.",
-"Liste par défaut": "Default list"
+"Liste par défaut": "Default list",
+"Comparer avec un autre joueur : ajoute-le à la comparaison (2 joueurs)": "Compare with another player: adds him to the comparison (2 players)",
+"⚖️ Comparer": "⚖️ Compare",
+"Comparer": "Compare",
+"**⚖️ Comparaison**": "**⚖️ Comparison**",
+"Retirer de la comparaison": "Remove from the comparison",
+"Ajoute un 2e joueur : bouton ⚖️ d'une fiche ou d'un résultat de recherche.": "Add a 2nd player: ⚖️ button on a profile or a search result.",
+"← Retour": "← Back",
+"⇄ Inverser": "⇄ Swap",
+"Comparaison introuvable : le lien vient peut-être d'avant une mise à jour des données.": "Comparison not found: the link may predate a data update.",
+"#### Comparaison": "#### Comparison",
+"⚠️ Postes différents : score, percentile et piliers sont calculés chacun dans son poste ; les piliers ne se comparent pas ligne à ligne.": "⚠️ Different positions: score, percentile and pillars are each computed within their own position; pillars cannot be compared line by line.",
+"▲ = meilleur des deux (score, percentiles, piliers). Piliers ajustés au niveau du club, comme dans la fiche.": "▲ = better of the two (score, percentiles, pillars). Pillars adjusted for club level, as in the profile.",
+"Critère": "Criterion",
+"Club": "Club",
+"Minutes": "Minutes",
+"Pivot aérien (percentile)": "Aerial target (percentile)",
+"CPA centreur (percentile)": "Set pieces: crosser (percentile)",
+"CPA receveur (percentile)": "Set pieces: aerial receiver (percentile)",
+"CPA coup franc (percentile)": "Set pieces: direct free kick (percentile)",
+"Piliers (percentile du poste)": "Pillars (position percentile)"
 },
 "f": [
 [
