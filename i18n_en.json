@@ -1507,7 +1507,13 @@
 "Aucun joueur à ce nom.": "No player with this name.",
 "Filtrer par nom": "Filter by name",
 "＋ Ajouter un joueur": "＋ Add a player",
-"▲ = meilleur des joueurs comparés (score, percentiles, piliers : seulement à poste égal). Piliers ajustés au niveau du club, comme dans la fiche.": "▲ = best of the compared players (score, percentiles, pillars: same position only). Pillars adjusted for club level, as in the profile."
+"▲ = meilleur des joueurs comparés (score, percentiles, piliers : seulement à poste égal). Piliers ajustés au niveau du club, comme dans la fiche.": "▲ = best of the compared players (score, percentiles, pillars: same position only). Pillars adjusted for club level, as in the profile.",
+"Niveau club · ligue": "Club · league level",
+"Ligue": "League",
+"Rating Impect du club et rating moyen de son championnat (sur 100).": "Impect rating of the club and average rating of its league (out of 100).",
+"club comparé à Charleroi": "club compared with Charleroi",
+"championnat comparé à la moyenne JPL": "league compared with the JPL average",
+"Bande grise = même niveau que Charleroi (±5). Vert = plus haut, orange = un peu plus bas (5 à 15), rouge = nettement plus bas.": "Grey band = same level as Charleroi (±5). Green = higher, orange = slightly lower (5 to 15), red = clearly lower."
 },
 "f": [
 [

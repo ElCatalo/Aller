@@ -590,12 +590,18 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 [class*="st-key-tri_carte_"] [data-testid="stMetricLabel"] > div{justify-content:center;}
 [class*="st-key-tri_carte_"] [data-testid="stMetricValue"]{justify-content:center;text-align:center;width:100%;}
 [class*="st-key-tri_carte_"] [data-testid="stMetricDelta"]{justify-content:center;margin:0 auto;}
-[class*="st-key-tri_carte_"] [class*="st-key-tri_tete_"] [data-testid="stMetric"]{min-height:6rem;}
-[class*="st-key-tri_carte_"] [class*="st-key-tri_tete_"] [data-testid="stMetricValue"]{font-size:1.55rem;}
+/* 12/12/2026 (Alex) : cases de tete ramenees a la taille des autres (avant 6rem / 1.55rem) */
+[class*="st-key-tri_carte_"] [class*="st-key-tri_tete_"] [data-testid="stMetric"]{min-height:4.9rem;}
+[class*="st-key-tri_carte_"] [class*="st-key-tri_tete_"] [data-testid="stMetricValue"]{font-size:1.3rem;}
 /* 12/12/2026 : case Progression de tete (fleche + chiffre colores, sans cadre) */
-.tri-prog{min-height:6rem;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:help;}
-.tri-prog-val{font-family:var(--mono);font-weight:700;font-size:1.9rem;letter-spacing:-.02em;line-height:1.1;white-space:nowrap;}
-.tri-prog-fl{font-size:1.3rem;margin-right:.2rem;vertical-align:.12em;}
+.tri-prog{min-height:4.9rem;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:help;}
+.tri-prog-val{font-family:var(--mono);font-weight:700;font-size:1.45rem;letter-spacing:-.02em;line-height:1.1;white-space:nowrap;}
+.tri-prog-fl{font-size:1rem;margin-right:.2rem;vertical-align:.12em;}
+/* 12/12/2026 : case Niveau club · ligue (regle RCSC / JPL) */
+.tri-niv{background:#fff;border:1px solid var(--trait);border-radius:5px;padding:.3rem .55rem .25rem;min-height:4.9rem;cursor:help;}
+.tri-niv-lab{font-family:var(--mono);font-size:.66rem;letter-spacing:.11em;text-transform:uppercase;color:var(--encre-3);font-weight:600;text-align:center;}
+.tri-niv svg{display:block;margin:.05rem 0;}
+.tri-niv-val{display:flex;justify-content:space-between;gap:.4rem;font-family:var(--mono);font-size:.74rem;font-weight:600;white-space:nowrap;}
 .tri-prog-lab{font-family:var(--mono);font-size:.74rem;letter-spacing:.11em;text-transform:uppercase;color:var(--encre-3);font-weight:600;margin-top:.15rem;}
 [class*="st-key-tri_infos_"] p{font-size:.88rem;margin-bottom:.1rem;line-height:1.35;}
 [class*="st-key-tri_infos_"] [data-testid="stVerticalBlock"]{gap:.1rem;}
@@ -6040,6 +6046,64 @@ def _case_progression(j) -> str:
             f'{fl}{val}</div><div class="tri-prog-lab">{tr("Progression")}</div></div>')
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def _refs_niveau() -> tuple[float, float]:
+    """Ratings de reference : club du RSC Charleroi (squadId 374) et moyenne de la JPL, saison RCSC la plus recente."""
+    r = requete(f"""SELECT avg(club_rating) AS c, avg(competition_avg_rating) AS l FROM v_joueurs
+        WHERE squadId=374 AND {FIN_SAISON_SQL} = (SELECT max({FIN_SAISON_SQL}) FROM v_joueurs WHERE squadId=374)""")
+    return float(r["c"].iloc[0]), float(r["l"].iloc[0])
+
+
+def _case_niveau(j) -> str:
+    """12/12/2026 (Alex) : case « Niveau club · ligue » de la fiche resume. Regle a echelle FIXE (rating Impect
+    x100, de 30 a 100) pour que l'oeil compare d'une fiche a l'autre : trait noir = Charleroi (bande grise = ±5,
+    meme niveau), pointille = moyenne JPL. Point plein = club du joueur, couleur selon l'ecart a Charleroi ;
+    anneau = son championnat, couleur selon l'ecart a la moyenne JPL. Vert = plus haut, gris = proche (±5),
+    orange = un peu plus bas (5 a 15), rouge = nettement plus bas. Le niveau n'est pas la qualite du joueur :
+    il dit si ses chiffres ont ete obtenus plus haut ou plus bas que chez nous (le Score l'integre deja)."""
+    import html
+    rc, rl = _refs_niveau()
+    c, l = j.get("rating_club"), j.get("rating_ligue")
+    LO, HI, W, H = 0.30, 1.0, 200, 40
+
+    def x(v):
+        return 7 + (min(max(v, LO), HI) - LO) / (HI - LO) * (W - 14)
+
+    def ton(v, ref):
+        if pd.isna(v):
+            return "#9E9E9E", ""
+        d = 100 * (v - ref)
+        if abs(d) <= 5:
+            return "#424242", "≈"
+        if d > 0:
+            return "#1B7F3B", f"▲{d:.0f}"
+        return ("#EF8A17" if d >= -15 else "#C62828"), f"▼{-d:.0f}"   # memes couleurs que la case Progression
+
+    cc, tc = ton(c, rc)
+    cl, tl = ton(l, rl)
+    svg = [f'<svg viewBox="0 0 {W} {H}" width="100%">',
+           f'<rect x="{x(rc - .05):.1f}" y="13" width="{x(rc + .05) - x(rc - .05):.1f}" height="14" fill="#ECECEC"/>',
+           f'<line x1="7" y1="20" x2="{W - 7}" y2="20" stroke="#BDBDBD" stroke-width="1.5"/>',
+           f'<line x1="{x(rl):.1f}" y1="13" x2="{x(rl):.1f}" y2="27" stroke="#9E9E9E" stroke-width="1.3" stroke-dasharray="2,2"/>',
+           f'<text x="{x(rl):.1f}" y="38" font-size="8.5" fill="#9E9E9E" text-anchor="middle">JPL</text>',
+           f'<line x1="{x(rc):.1f}" y1="11" x2="{x(rc):.1f}" y2="29" stroke="#111" stroke-width="2"/>',
+           f'<text x="{x(rc):.1f}" y="8.5" font-size="8.5" font-weight="700" fill="#111" text-anchor="middle">RCSC</text>']
+    if pd.notna(l):
+        svg.append(f'<circle cx="{x(l):.1f}" cy="20" r="5.5" fill="#fff" stroke="{cl}" stroke-width="2.2"/>')
+    if pd.notna(c):
+        svg.append(f'<circle cx="{x(c):.1f}" cy="20" r="4.6" fill="{cc}" stroke="#fff" stroke-width="1"/>')
+    svg.append("</svg>")
+    vc = f"{100 * c:.0f}" if pd.notna(c) else "—"
+    vl = f"{100 * l:.0f}" if pd.notna(l) else "—"
+    aide = (f"{tr('Rating Impect du club et rating moyen de son championnat (sur 100).')} "
+            f"● {tr('club comparé à Charleroi')} ({100 * rc:.0f}) · ○ {tr('championnat comparé à la moyenne JPL')} "
+            f"({100 * rl:.0f}). {tr('Bande grise = même niveau que Charleroi (±5). Vert = plus haut, orange = un peu plus bas (5 à 15), rouge = nettement plus bas.')}")
+    return (f'<div class="tri-niv" title="{html.escape(aide)}"><div class="tri-niv-lab">{tr("Niveau club · ligue")}</div>'
+            + "".join(svg)
+            + f'<div class="tri-niv-val"><span style="color:{cc}">● {tr("Club")} {vc} {tc}</span>'
+              f'<span style="color:{cl}">○ {tr("Ligue")} {vl} {tl}</span></div></div>')
+
+
 def fiche_resume(j, ctx: str, m=None) -> None:
     """Fiche resume d'un joueur, tenant sur un ecran : identite, score, chiffres
     cles, profils, piliers. Un clic sur le nom ouvre la fiche complete.
@@ -6052,9 +6116,12 @@ def fiche_resume(j, ctx: str, m=None) -> None:
     cle = (int(j.playerId), int(j.squadId), int(j.iterationId), j.position, arch)
     with st.container(border=True, key=f"tri_carte_{ctx}_{cle[0]}"):
         # 12/12/2026 (Alex) : case Progression entre le nom et les trois cases de tete, pour tous les postes.
-        t1, t0, t2, t3, t4 = st.columns([2.0, 0.75, 1, 1, 1])
+        # 12/12/2026 (Alex) : cases de tete reduites + 5e case « Niveau club · ligue » (regle vs RCSC et JPL).
+        t1, t0, t2, t3, t4, t5 = st.columns([1.75, 0.6, 0.85, 0.85, 0.85, 1.5])
         with t0:
             st.markdown(_case_progression(j), unsafe_allow_html=True)
+        with t5:
+            st.markdown(_case_niveau(j), unsafe_allow_html=True)
         with t1:
             # 25/11/2026 (Alex) : bouton 📋 colle au nom pour copier « Prenom Nom » d'un clic.
             with st.container(horizontal=True, vertical_alignment="center", gap="small"):
@@ -6135,7 +6202,10 @@ def fiche_resume(j, ctx: str, m=None) -> None:
                 st.caption("🟢 🟠 🔴 Défense de l'équipe : clique sur positionnement défensif pour sa fiche.")
 
 
-def _cmp_tableau(js: list) -> pd.DataFrame:
+CMP_COUL = ("#1B7F3B", "#6A9F2A", "#E07B00", "#C62828")   # vert, vert clair, orange, rouge (texte)
+
+
+def _cmp_tableau(js: list) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Tableau cote a cote (2 a 5 joueurs) ; ▲ marque le meilleur quand la comparaison a un sens.
     12/12/2026 : V2, de 2 a CMP_MAX joueurs (avant : X et Y seulement)."""
     n = len(js)
@@ -6144,10 +6214,13 @@ def _cmp_tableau(js: list) -> pd.DataFrame:
         f = pd.to_datetime(j.get("contrat_fin"), errors="coerce")
         return f"{f:%m/%Y}" if pd.notna(f) else "—"
 
-    lignes = []
+    lignes, couleurs = [], []
 
-    def ajouter(lab, vals, sens=None, fmt="{:.0f}"):
-        """sens : +1 plus haut = mieux, -1 plus bas = mieux, None = pas de meilleur."""
+    def ajouter(lab, vals, sens=None, fmt="{:.0f}", ech=None, f=None):
+        """sens : +1 plus haut = mieux, -1 plus bas = mieux, None = pas de meilleur.
+        ech = (t1, t2) : 12/12/2026 (Alex), couleur du texte selon l'ecart a la MOYENNE des joueurs compares,
+        dans l'unite de la ligne (f la transforme avant : log2 pour le rang). Ecart < t1 : noir (pas pertinent) ;
+        t1 a t2 : vert clair / orange ; >= t2 : vert / rouge."""
         def txt(v):
             if fmt:
                 return n_(v, fmt) if pd.notna(v) else "—"
@@ -6157,7 +6230,19 @@ def _cmp_tableau(js: list) -> pd.DataFrame:
         if len(nums) >= 2 and len(set(nums)) > 1:
             best = max(nums) if sens > 0 else min(nums)
             txts = [t + " ▲" if pd.notna(v) and v == best else t for t, v in zip(txts, vals)]
+        cols = [""] * len(vals)
+        if ech and len(nums) >= 2:
+            xs = [(f(v) if f else v) if pd.notna(v) else None for v in vals]
+            ok = [x_ for x_ in xs if x_ is not None]
+            moy = sum(ok) / len(ok)
+            t1, t2 = ech
+            for i, x_ in enumerate(xs):
+                if x_ is not None:
+                    dv = (x_ - moy) * sens
+                    cols[i] = (CMP_COUL[0] if dv >= t2 else CMP_COUL[1] if dv >= t1 else
+                               CMP_COUL[3] if dv <= -t2 else CMP_COUL[2] if dv <= -t1 else "")
         lignes.append((lab, *txts))
+        couleurs.append(["", *cols])
 
     ajouter("Club", [j.club for j in js], fmt=None)
     ajouter("Championnat", [j.competition for j in js], fmt=None)
@@ -6166,12 +6251,14 @@ def _cmp_tableau(js: list) -> pd.DataFrame:
     # Score, percentile, performance, rang et piliers sont calcules dans le poste : ▲ seulement a poste egal.
     meme_poste = len({j.archetype_courant for j in js}) == 1
     sens = +1 if meme_poste else None
-    ajouter(f"{COURT} saison", [j.score for j in js], sens, "{:.1f}")
-    ajouter("Percentile saison", [j.percentile for j in js], sens)
-    ajouter("Performance", [j.performance for j in js], sens, "{:.1f}")
-    ajouter("Qualité actuelle", [j.get("qualite") for j in js], sens, "{:.1f}")
-    ajouter("Rang mondial", [j.rang_mondial for j in js], -1 if meme_poste else None)
-    ajouter("Progression", [j.get("progression") for j in js], +1, "{:+.1f}")
+    ajouter(f"{COURT} saison", [j.score for j in js], sens, "{:.1f}", ech=(2, 6))
+    ajouter("Percentile saison", [j.percentile for j in js], sens, ech=(5, 15))
+    ajouter("Performance", [j.performance for j in js], sens, "{:.1f}", ech=(2, 6))
+    ajouter("Qualité actuelle", [j.get("qualite") for j in js], sens, "{:.1f}", ech=(2, 6))
+    # rang : ecart en log2 (0,5 = rang 1,4 fois meilleur que la moyenne, 1,5 = 2,8 fois)
+    ajouter("Rang mondial", [j.rang_mondial for j in js], -1 if meme_poste else None, ech=(0.5, 1.5),
+            f=lambda r: float(np.log2(max(float(r), 1.0))))
+    ajouter("Progression", [j.get("progression") for j in js], +1, "{:+.1f}", ech=(1.5, 4))
     ajouter("Âge", [j.age for j in js], fmt="{:.1f}")
     ajouter("Minutes", [j.minutes for j in js])
     ajouter("Matchs", [j.matchs for j in js])
@@ -6187,7 +6274,7 @@ def _cmp_tableau(js: list) -> pd.DataFrame:
                      ("cpa_cfd_score_pct", "CPA coup franc (percentile)")):
         vals = [j.get(col) for j in js]
         if any(pd.notna(v) for v in vals):
-            ajouter(lab, vals, +1)
+            ajouter(lab, vals, +1, ech=(5, 15))
     # Piliers ajustes au niveau du club, comme dans la fiche (percentile du poste)
     pil = {}
     for k, c in enumerate(cles):
@@ -6200,9 +6287,11 @@ def _cmp_tableau(js: list) -> pd.DataFrame:
                 pil.setdefault(nom, [None] * n)[k] = v
     if pil:
         lignes.append(("Piliers (percentile du poste)", *[""] * n))
+        couleurs.append([""] * (n + 1))
         for nom, vals in pil.items():
-            ajouter(f"   {nom}", vals, +1 if meme_poste else None)
-    return pd.DataFrame(lignes, columns=["Critère", *[f"J{k}" for k in range(n)]])
+            ajouter(f"   {nom}", vals, +1 if meme_poste else None, ech=(5, 15))
+    colonnes = ["Critère", *[f"J{k}" for k in range(n)]]
+    return pd.DataFrame(lignes, columns=colonnes), pd.DataFrame(couleurs, columns=colonnes)
 
 
 def vue_comparaison(param: str) -> None:
@@ -6249,14 +6338,20 @@ def vue_comparaison(param: str) -> None:
     if len({j.archetype_courant for j in js}) > 1:
         st.caption("⚠️ Postes différents : score, percentile et piliers sont calculés chacun dans son poste ; "
                    "les piliers ne se comparent pas ligne à ligne.")
-    tab = _cmp_tableau(js)
+    tab, coul = _cmp_tableau(js)
     # Un meme joueur sur deux saisons : la saison et le club distinguent les colonnes.
     entetes = [f"{k + 1} · {nm}" + (f" ({j.saison}, {j.club})" if noms.count(nm) > 1 else "")
                for k, (nm, j) in enumerate(zip(noms, js))]
-    st.dataframe(tab.rename(columns={f"J{k}": e for k, e in enumerate(entetes)}), hide_index=True,
-                 width="stretch", height=min(36 * (len(tab) + 1) + 4, 1000))
+    # 12/12/2026 : texte colore (Styler) ; libelles traduits ici, la traduction auto ne lit pas un Styler.
+    tab["Critère"] = tab["Critère"].map(lambda s: s[:3] + tr(s[3:]) if s.startswith("   ") else tr(s))
+    noms_col = {"Critère": tr("Critère"), **{f"J{k}": e for k, e in enumerate(entetes)}}
+    tab, coul = tab.rename(columns=noms_col), coul.rename(columns=noms_col)
+    sty = tab.style.apply(lambda _: coul.map(lambda c: f"color:{c};font-weight:600" if c else ""), axis=None)
+    st.dataframe(sty, hide_index=True, width="stretch", height=min(36 * (len(tab) + 1) + 4, 1000))
     st.caption("▲ = meilleur des joueurs comparés (score, percentiles, piliers : seulement à poste égal). "
                "Piliers ajustés au niveau du club, comme dans la fiche.")
+    st.caption("Couleur = écart à la moyenne des joueurs comparés : vert / vert clair au-dessus, orange / rouge "
+               "en dessous, noir si l'écart n'est pas significatif (moins de 5 pts de percentile, 2 pts de score).")
     if len(js) == 2:
         for k, j in enumerate(js):
             st.markdown(f"**{entetes[k]}**")
