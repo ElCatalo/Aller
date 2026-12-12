@@ -592,6 +592,11 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 [class*="st-key-tri_carte_"] [data-testid="stMetricDelta"]{justify-content:center;margin:0 auto;}
 [class*="st-key-tri_carte_"] [class*="st-key-tri_tete_"] [data-testid="stMetric"]{min-height:6rem;}
 [class*="st-key-tri_carte_"] [class*="st-key-tri_tete_"] [data-testid="stMetricValue"]{font-size:1.55rem;}
+/* 12/12/2026 : case Progression de tete (fleche + chiffre colores, sans cadre) */
+.tri-prog{min-height:6rem;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:help;}
+.tri-prog-val{font-family:var(--mono);font-weight:700;font-size:1.9rem;letter-spacing:-.02em;line-height:1.1;white-space:nowrap;}
+.tri-prog-fl{font-size:1.3rem;margin-right:.2rem;vertical-align:.12em;}
+.tri-prog-lab{font-family:var(--mono);font-size:.74rem;letter-spacing:.11em;text-transform:uppercase;color:var(--encre-3);font-weight:600;margin-top:.15rem;}
 [class*="st-key-tri_infos_"] p{font-size:.88rem;margin-bottom:.1rem;line-height:1.35;}
 [class*="st-key-tri_infos_"] [data-testid="stVerticalBlock"]{gap:.1rem;}
 /* ecran de connexion : respiration verticale */
@@ -1590,6 +1595,7 @@ CHAMPS = f"""nom, club, competition, pays, niveau, saison, round({SC},1) AS scor
     role_milieu, round(age_years,1) AS age, minutes_jouees AS minutes, pied_fort,
     round(score_performance,1) AS performance,
     round(ajust_age,1) AS aj_age, round(progression_credible,1) AS progression,
+    round(progression_percentile,0) AS progression_pct, progression_significative AS progression_nette,
     round(adv_ecart_haut_percentile,0) AS gros_matchs, round(opp_coef_avg,3) AS coef_adv,
     {RG} AS rang_mondial, round({PCT},1) AS percentile,
     round(base,1) AS base, round(excellence,1) AS excellence, round(fragilite,1) AS fragilite,
@@ -5896,6 +5902,33 @@ def _heatmap_compacte(j, cle_widget: str) -> None:
     st.plotly_chart(fig, width="stretch", key=f"tri_hm_{cle_widget}", config={"displayModeBar": False})
 
 
+def _case_progression(j) -> str:
+    """12/12/2026 (Alex) : case « Progression » de l'en-tete de la fiche resume, pour tous les postes.
+    Memes paliers que verdict_forme : nette hausse = fleche verte, plutot en hausse (P80+) = vert clair,
+    plutot en baisse (P20-) = orange, nette baisse = fleche rouge, stable = chiffre gris sans fleche."""
+    import html
+    c, p = j.get("progression"), j.get("progression_pct")
+    nette = _vrai(j.get("progression_nette"))
+    if pd.isna(c):
+        fleche, coul, val = "", "#9E9E9E", "—"
+        aide = tr("Évolution non mesurable : pas assez de minutes récentes et antérieures.")
+    else:
+        val = f"{c:+.1f}"
+        if nette:
+            fleche, coul, verdict = ("▲", "#1B7F3B", "En nette hausse") if c > 0 else ("▼", "#C62828", "En nette baisse")
+        elif pd.notna(p) and p >= 80 and c > 0:
+            fleche, coul, verdict = "▲", "#7CB342", "Plutôt en hausse"
+        elif pd.notna(p) and p <= 20 and c < 0:
+            fleche, coul, verdict = "▼", "#EF8A17", "Plutôt en baisse"
+        else:
+            fleche, coul, verdict = "", "#757575", "Stable"
+        aide = (f"{tr(verdict)} : " + tr("progression estimée sur les derniers matchs, en points de performance.")
+                + (f" P{p:.0f}" if pd.notna(p) else ""))
+    fl = f'<span class="tri-prog-fl">{fleche}</span>' if fleche else ""
+    return (f'<div class="tri-prog" title="{html.escape(aide)}"><div class="tri-prog-val" style="color:{coul}">'
+            f'{fl}{val}</div><div class="tri-prog-lab">{tr("Progression")}</div></div>')
+
+
 def fiche_resume(j, ctx: str, m=None) -> None:
     """Fiche resume d'un joueur, tenant sur un ecran : identite, score, chiffres
     cles, profils, piliers. Un clic sur le nom ouvre la fiche complete.
@@ -5907,7 +5940,10 @@ def fiche_resume(j, ctx: str, m=None) -> None:
     arch = j.archetype_courant
     cle = (int(j.playerId), int(j.squadId), int(j.iterationId), j.position, arch)
     with st.container(border=True, key=f"tri_carte_{ctx}_{cle[0]}"):
-        t1, t2, t3, t4 = st.columns([2.7, 1, 1, 1])
+        # 12/12/2026 (Alex) : case Progression entre le nom et les trois cases de tete, pour tous les postes.
+        t1, t0, t2, t3, t4 = st.columns([2.0, 0.75, 1, 1, 1])
+        with t0:
+            st.markdown(_case_progression(j), unsafe_allow_html=True)
         with t1:
             # 25/11/2026 (Alex) : bouton 📋 colle au nom pour copier « Prenom Nom » d'un clic.
             with st.container(horizontal=True, vertical_alignment="center", gap="small"):
@@ -5937,11 +5973,12 @@ def fiche_resume(j, ctx: str, m=None) -> None:
             l1 = [("Âge", n_(j.age), None), ("Minutes", n_(j.minutes, "{:.0f}"), f"{n_(j.matchs, '{:.0f}')} matchs"),
                   ("Fin de contrat", f"{_fin:%m/%Y}" if pd.notna(_fin) else "—", None)]
             l2 = [("Pied", j.pied_fort or "—", None), ("Taille", n_(j.taille_cm, "{:.0f} cm"), None)]
-            if "buts" in j.index and arch in ("NINE", "WG", "TEN") and pd.notna(j.buts):
-                l2.append(("Buts · passes déc.", f"{int(j.buts)} · {int(j.passes_d) if pd.notna(j.passes_d) else 0}",
-                           None))
+            # 12/12/2026 (Alex) : buts · passes dec. pour tous les postes (la progression est montee en tete).
+            if "buts" in j.index and pd.notna(j.buts):
+                _bp = f"{int(j.buts)} · {int(j.passes_d) if pd.notna(j.passes_d) else 0}"
             else:
-                l2.append(("Progression", n_(j.progression, "{:+.1f}"), None))
+                _bp = "—"
+            l2.append(("Buts · passes déc.", _bp, None))
             for ligne in (l1, l2):
                 for col, (lab, val, dl) in zip(st.columns(3), ligne):
                     col.metric(lab, val, dl, delta_color="off")

@@ -1487,7 +1487,14 @@
 "CPA centreur (percentile)": "Set pieces: crosser (percentile)",
 "CPA receveur (percentile)": "Set pieces: aerial receiver (percentile)",
 "CPA coup franc (percentile)": "Set pieces: direct free kick (percentile)",
-"Piliers (percentile du poste)": "Pillars (position percentile)"
+"Piliers (percentile du poste)": "Pillars (position percentile)",
+"Évolution non mesurable : pas assez de minutes récentes et antérieures.": "Trend not measurable: not enough recent and earlier minutes.",
+"progression estimée sur les derniers matchs, en points de performance.": "estimated progression over the last matches, in performance points.",
+"En nette hausse": "Clearly rising",
+"Plutôt en hausse": "Rather rising",
+"Plutôt en baisse": "Rather falling",
+"En nette baisse": "Clearly falling",
+"Stable": "Stable"
 },
 "f": [
 [
