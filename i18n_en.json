@@ -1513,7 +1513,8 @@
 "Rating Impect du club et rating moyen de son championnat (sur 100).": "Impect rating of the club and average rating of its league (out of 100).",
 "club comparé à Charleroi": "club compared with Charleroi",
 "championnat comparé à la moyenne JPL": "league compared with the JPL average",
-"Bande grise = même niveau que Charleroi (±5). Vert = plus haut, orange = un peu plus bas (5 à 15), rouge = nettement plus bas.": "Grey band = same level as Charleroi (±5). Green = higher, orange = slightly lower (5 to 15), red = clearly lower."
+"Bande grise = même niveau que Charleroi (±5). Vert = plus haut, orange = un peu plus bas (5 à 15), rouge = nettement plus bas.": "Grey band = same level as Charleroi (±5). Green = higher, orange = slightly lower (5 to 15), red = clearly lower.",
+"Couleur = écart à la moyenne des joueurs comparés : vert / vert clair au-dessus, orange / rouge en dessous, noir si l'écart n'est pas significatif (moins de 5 pts de percentile, 2 pts de score).": "Colour = gap to the average of the compared players: green / light green above, orange / red below, black if the gap is not meaningful (under 5 percentile points, 2 score points)."
 },
 "f": [
 [
