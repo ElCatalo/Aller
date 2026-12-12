@@ -1494,7 +1494,20 @@
 "Plutôt en hausse": "Rather rising",
 "Plutôt en baisse": "Rather falling",
 "En nette baisse": "Clearly falling",
-"Stable": "Stable"
+"Stable": "Stable",
+"Comparer ce joueur à d'autres (jusqu'à 5) : joueurs de Charleroi au même poste, recherche par nom ou listes du poste": "Compare this player with others (up to 5): Charleroi players in the same position, search by name or position lists",
+"✓ Ajouté": "✓ Added",
+"＋ Ajouter": "＋ Add",
+"🏠 Charleroi · même poste": "🏠 Charleroi · same position",
+"🔎 Recherche par nom": "🔎 Search by name",
+"📋 Listes du poste": "📋 Position lists",
+"Aucun joueur de Charleroi évalué à ce poste sur la saison en cours.": "No Charleroi player rated in this position this season.",
+"Nom du joueur": "Player name",
+"Toutes saisons et tous postes : chaque ligne est une fiche de saison.": "All seasons and positions: each line is one season profile.",
+"Aucun joueur à ce nom.": "No player with this name.",
+"Filtrer par nom": "Filter by name",
+"＋ Ajouter un joueur": "＋ Add a player",
+"▲ = meilleur des joueurs comparés (score, percentiles, piliers : seulement à poste égal). Piliers ajustés au niveau du club, comme dans la fiche.": "▲ = best of the compared players (score, percentiles, pillars: same position only). Pillars adjusted for club level, as in the profile."
 },
 "f": [
 [
@@ -2320,6 +2333,26 @@
 [
 "Volume de jeu des DEUX joueurs : 100 % à partir de {0} minutes et {1} matchs chacun. En dessous, la similarité est ramenée vers 50 (à 0 % elle ne s'écarte de 50 que de moitié) : peu de minutes = comparaison moins sûre.",
 "Playing volume of BOTH players: 100 % from {0} minutes and {1} matches each. Below that, the similarity is pulled towards 50 (at 0 % it only moves half as far from 50): few minutes = less reliable comparison."
+],
+[
+"Comparer **{0}** ({1}) avec {2} joueurs au plus.",
+"Compare **{0}** ({1}) with up to {2} players."
+],
+[
+"Aucune liste {0} pour l'instant (onglet Tri & listes).",
+"No {0} list yet (Sort & lists tab)."
+],
+[
+"…et {0} autres : filtre par nom.",
+"…and {0} more: filter by name."
+],
+[
+"⚖️ Comparer ({0} joueurs)",
+"⚖️ Compare ({0} players)"
+],
+[
+"Jusqu'à {0} joueurs comparés",
+"Up to {0} players compared"
 ]
 ],
 "r": [

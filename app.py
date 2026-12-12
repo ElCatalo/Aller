@@ -1776,21 +1776,131 @@ def cmp_ouvrir(panier) -> None:
     st.query_params["comparer"] = "|".join(_cle_texte(c) for c, _ in panier)
 
 
-def cmp_ajouter(pid, sid, iid, pos, arch, nom) -> None:
-    """Ajoute un joueur-saison-poste au panier (2 au plus, le plus ancien sort) ; au 2e, ouvre la comparaison."""
-    cle = (int(pid), int(sid), int(iid), str(pos), str(arch))
-    panier = [p for p in st.session_state.get("cmp_panier", []) if tuple(p[0]) != cle]
-    panier = (panier + [(cle, str(nom))])[-2:]
-    st.session_state["cmp_panier"] = panier
-    if len(panier) == 2:
-        cmp_ouvrir(panier)
-    st.rerun()
+# 12/12/2026 (Alex) : V2. Le bouton ⚖️ ouvre une fenetre « Comparer X avec… » : Charleroi au meme poste
+# (propose par defaut), recherche par nom (une saison precise du joueur) ou listes du poste (Tri & listes).
+# Jusqu'a 5 joueurs compares (avant : panier de 2, le 2e ajout ouvrait la comparaison).
+CMP_MAX = 5
 
 
-def bouton_comparer(pid, sid, iid, pos, arch, nom, key: str, libelle: str = "⚖️") -> None:
+def cmp_dialogue(cle, nom, preset: dict | None = None, differe: bool = False) -> None:
+    """Prepare et ouvre la fenetre de choix. differe=True : ouverture plus bas dans le script
+    (barre laterale, executee avant la definition des listes du poste)."""
+    st.session_state["cmp_principal"] = (tuple(cle), str(nom))
+    st.session_state["cmp_choix"] = dict(preset or {})
+    if differe:
+        st.session_state["cmp_dialogue_differe"] = True
+    else:
+        dialogue_comparer()
+
+
+def bouton_comparer(pid, sid, iid, pos, arch, nom, key: str, libelle: str = "⚖️", differe: bool = False) -> None:
     if st.button(libelle, key=f"cmp_{key}", type="tertiary" if libelle == "⚖️" else "secondary",
-                 help="Comparer avec un autre joueur : ajoute-le à la comparaison (2 joueurs)"):
-        cmp_ajouter(pid, sid, iid, pos, arch, nom)
+                 help="Comparer ce joueur à d'autres (jusqu'à 5) : joueurs de Charleroi au même poste, "
+                      "recherche par nom ou listes du poste"):
+        cmp_dialogue((int(pid), int(sid), int(iid), str(pos), str(arch)), nom, differe=differe)
+
+
+def _cmp_lib(club, saison, arch, score, minutes) -> str:
+    sc = f"{score:.1f}" if pd.notna(score) else "—"
+    mn = f"{minutes:.0f}" if pd.notna(minutes) else "—"
+    return f"{club} · {saison} · {arch} · score {sc} · {mn} min"
+
+
+def _cmp_basculer(cle, nom, lib) -> None:
+    """Ajoute ou retire un joueur du choix de la fenetre (callback : etat a jour avant le rerun)."""
+    choix = st.session_state.setdefault("cmp_choix", {})
+    k = _cle_texte(cle)
+    if k in choix:
+        del choix[k]
+    elif len(choix) < CMP_MAX - 1:
+        choix[k] = (tuple(cle), str(nom), lib)
+
+
+def _cmp_ligne(r, source: str) -> None:
+    """Une ligne candidate : nom + contexte, bouton Ajouter / Ajoute."""
+    cle = (int(r.playerId), int(r.squadId), int(r.iterationId), str(r.position), str(r.archetype))
+    k = _cle_texte(cle)
+    if k == _cle_texte(st.session_state["cmp_principal"][0]):
+        return
+    choix = st.session_state.get("cmp_choix", {})
+    pris, plein = k in choix, len(choix) >= CMP_MAX - 1
+    lib = _cmp_lib(r.club, r.saison, r.archetype, r.score, r.minutes)
+    a, b = st.columns([6, 1.5], gap="small", vertical_alignment="center")
+    a.markdown(f"**{r.nom}** · {lib}")
+    b.button("✓ Ajouté" if pris else "＋ Ajouter", key=f"cmpd_{source}_{k}", type="primary" if pris else "secondary",
+             disabled=plein and not pris, on_click=_cmp_basculer, args=(cle, str(r.nom), lib), width="stretch")
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _cmp_charleroi(arch: str, poids: tuple = POIDS_DEFAUT) -> pd.DataFrame:
+    """Joueurs du RSC Charleroi (squadId 374, cf. RCSC_SQUAD_ID) evalues a ce poste sur sa saison la plus recente."""
+    fin = ("(CASE WHEN saison LIKE '%/%' THEN 2000 + TRY_CAST(split_part(saison, '/', 2) AS INT) "
+           "ELSE TRY_CAST(saison AS INT) END)")
+    return requete(f"""SELECT nom, club, saison, archetype, position, round(score,1) AS score,
+            minutes_jouees AS minutes, playerId, squadId, iterationId
+        FROM v_joueurs WHERE squadId=374 AND archetype=?
+          AND {fin} = (SELECT max({fin}) FROM v_joueurs WHERE squadId=374)
+        QUALIFY row_number() OVER (PARTITION BY playerId ORDER BY minutes_jouees DESC) = 1
+        ORDER BY minutes DESC""", (arch,))
+
+
+@st.dialog("⚖️ Comparer", width="large")
+def dialogue_comparer() -> None:
+    """Choisir avec qui comparer le joueur : jusqu'a CMP_MAX joueurs en tout."""
+    cle, nom = st.session_state["cmp_principal"]
+    arch = cle[4]
+    choix = st.session_state.setdefault("cmp_choix", {})
+    st.markdown(f"Comparer **{nom}** ({arch}) avec {CMP_MAX - 1} joueurs au plus.")
+    for k, (c, nm, lib) in list(choix.items()):
+        a, b = st.columns([12, 1], gap="small", vertical_alignment="center")
+        a.caption(f"✓ **{nm}** · {lib}")
+        b.button("✕", key=f"cmpd_ret_{k}", type="tertiary", help="Retirer de la comparaison",
+                 on_click=_cmp_basculer, args=(c, nm, lib))
+    o1, o2, o3 = st.tabs([tr("🏠 Charleroi · même poste"), tr("🔎 Recherche par nom"), tr("📋 Listes du poste")])
+    with o1:
+        rc = _cmp_charleroi(arch, cle_donnees())
+        if rc.empty:
+            st.caption("Aucun joueur de Charleroi évalué à ce poste sur la saison en cours.")
+        for r in rc.itertuples():
+            _cmp_ligne(r, "rc")
+    with o2:
+        t = st.text_input("Nom du joueur", key="cmpd_texte", placeholder="ex. Guiagon",
+                          help="Toutes saisons et tous postes : chaque ligne est une fiche de saison.")
+        if len(t.strip()) >= 2:
+            res = chercher_partout(t.strip(), (), cle_donnees())
+            if res.empty:
+                st.caption("Aucun joueur à ce nom.")
+            for r in res.head(15).itertuples():
+                _cmp_ligne(r, "re")
+            if len(res) > 15:
+                st.caption(f"…et {len(res) - 15} autres : précise le nom.")
+    with o3:
+        places = tri_places(arch)
+        cats = [c for c in TRI_CATEGORIES if not places.empty and (places["categorie"] == c).any()]
+        if not cats:
+            st.caption(f"Aucune liste {arch} pour l'instant (onglet Tri & listes).")
+        else:
+            cat = st.radio("Liste", cats, horizontal=True, key="cmpd_liste",
+                           format_func=lambda c: f"{TRI_CATEGORIES[c][1]} {tr(TRI_CATEGORIES[c][0])} "
+                                                 f"({int((places['categorie'] == c).sum())})")
+            filtre = st.text_input("Filtrer par nom", key="cmpd_filtre")
+            df = tri_enrichir(tuple(int(i) for i in places.loc[places["categorie"] == cat, "playerId"]), arch)
+            if not df.empty:
+                df = df.rename(columns={"poste": "position", "archetype_courant": "archetype"})
+                if filtre.strip():
+                    df = df[df["nom"].map(_plier).str.contains(_plier(filtre), regex=False)]
+                df = df.sort_values("score", ascending=False)
+                for r in df.head(40).itertuples():
+                    _cmp_ligne(r, "li")
+                if len(df) > 40:
+                    st.caption(f"…et {len(df) - 40} autres : filtre par nom.")
+    n = len(choix)
+    if st.button(f"⚖️ Comparer ({n + 1} joueurs)", key="cmpd_go", type="primary", disabled=n == 0,
+                 width="stretch"):
+        panier = [(tuple(cle), nom)] + [(c, nm) for c, nm, _ in choix.values()]
+        st.session_state["cmp_panier"] = panier
+        cmp_ouvrir(panier)
+        st.rerun()
 
 
 recherche = st.sidebar.text_input(
@@ -1881,7 +1991,8 @@ elif recherche and len(recherche.strip()) >= 2:
                 _cb, _cc = st.columns([6, 1], gap="small", vertical_alignment="center")
                 with _cc:
                     bouton_comparer(_r.playerId, _r.squadId, _r.iterationId, _r.position, _r.archetype, _r.nom,
-                                    key=f"go_{_r.playerId}_{_r.squadId}_{_r.iterationId}_{_r.archetype}")
+                                    key=f"go_{_r.playerId}_{_r.squadId}_{_r.iterationId}_{_r.archetype}",
+                                    differe=True)
                 if _cb.button(
                         f"{'📍 ' if _ici else ''}{_r.nom} · **{_r.archetype}** — {_r.club} "
                         f"({_r.saison}) · {_sc}",
@@ -1906,13 +2017,13 @@ if _panier_cmp := st.session_state.get("cmp_panier"):
         st.markdown("**⚖️ Comparaison**")
         for _i, (_c, _n) in enumerate(_panier_cmp):
             _ca, _cr = st.columns([6, 1], gap="small", vertical_alignment="center")
-            _ca.caption(f"{'XY'[_i]} · **{_n}** · {_c[4]}")
+            _ca.caption(f"{_i + 1} · **{_n}** · {_c[4]}")
             if _cr.button("✕", key=f"cmp_retirer_{_i}", type="tertiary", help="Retirer de la comparaison"):
                 st.session_state["cmp_panier"] = [p for k, p in enumerate(_panier_cmp) if k != _i]
                 if "comparer" in st.query_params:
                     del st.query_params["comparer"]
                 st.rerun()
-        if len(_panier_cmp) == 2:
+        if len(_panier_cmp) >= 2:
             if st.button("Comparer", key="cmp_ouvrir", type="primary", width="stretch"):
                 cmp_ouvrir(_panier_cmp)
                 st.rerun()
@@ -6024,10 +6135,10 @@ def fiche_resume(j, ctx: str, m=None) -> None:
                 st.caption("🟢 🟠 🔴 Défense de l'équipe : clique sur positionnement défensif pour sa fiche.")
 
 
-def _cmp_tableau(x, y) -> pd.DataFrame:
-    """Tableau cote a cote ; ▲ marque le meilleur des deux quand la comparaison a un sens."""
-    def val(v, fmt="{:.0f}"):
-        return n_(v, fmt) if pd.notna(v) else "—"
+def _cmp_tableau(js: list) -> pd.DataFrame:
+    """Tableau cote a cote (2 a 5 joueurs) ; ▲ marque le meilleur quand la comparaison a un sens.
+    12/12/2026 : V2, de 2 a CMP_MAX joueurs (avant : X et Y seulement)."""
+    n = len(js)
 
     def contrat(j):
         f = pd.to_datetime(j.get("contrat_fin"), errors="coerce")
@@ -6035,65 +6146,70 @@ def _cmp_tableau(x, y) -> pd.DataFrame:
 
     lignes = []
 
-    def ajouter(lab, vx, vy, sens=None, fmt="{:.0f}"):
+    def ajouter(lab, vals, sens=None, fmt="{:.0f}"):
         """sens : +1 plus haut = mieux, -1 plus bas = mieux, None = pas de meilleur."""
         def txt(v):
+            if fmt:
+                return n_(v, fmt) if pd.notna(v) else "—"
             return v if isinstance(v, str) and v.strip() else "—"
-        tx, ty = (val(vx, fmt), val(vy, fmt)) if fmt else (txt(vx), txt(vy))
-        if sens and pd.notna(vx) and pd.notna(vy) and vx != vy:
-            if (vx > vy) == (sens > 0):
-                tx += " ▲"
-            else:
-                ty += " ▲"
-        lignes.append((lab, tx, ty))
+        txts = [txt(v) for v in vals]
+        nums = [v for v in vals if pd.notna(v)] if sens else []
+        if len(nums) >= 2 and len(set(nums)) > 1:
+            best = max(nums) if sens > 0 else min(nums)
+            txts = [t + " ▲" if pd.notna(v) and v == best else t for t, v in zip(txts, vals)]
+        lignes.append((lab, *txts))
 
-    ajouter("Club", x.club, y.club, fmt=None)
-    ajouter("Championnat", x.competition, y.competition, fmt=None)
-    ajouter("Saison", x.saison, y.saison, fmt=None)
-    ajouter("Poste", f"{x.poste} · {x.archetype_courant}", f"{y.poste} · {y.archetype_courant}", fmt=None)
+    ajouter("Club", [j.club for j in js], fmt=None)
+    ajouter("Championnat", [j.competition for j in js], fmt=None)
+    ajouter("Saison", [j.saison for j in js], fmt=None)
+    ajouter("Poste", [f"{j.poste} · {j.archetype_courant}" for j in js], fmt=None)
     # Score, percentile, performance, rang et piliers sont calcules dans le poste : ▲ seulement a poste egal.
-    meme_poste = x.archetype_courant == y.archetype_courant
+    meme_poste = len({j.archetype_courant for j in js}) == 1
     sens = +1 if meme_poste else None
-    ajouter(f"{COURT} saison", x.score, y.score, sens, "{:.1f}")
-    ajouter("Percentile saison", x.percentile, y.percentile, sens)
-    ajouter("Performance", x.performance, y.performance, sens, "{:.1f}")
-    ajouter("Qualité actuelle", x.get("qualite"), y.get("qualite"), sens, "{:.1f}")
-    ajouter("Rang mondial", x.rang_mondial, y.rang_mondial, -1 if meme_poste else None)
-    ajouter("Âge", x.age, y.age, fmt="{:.1f}")
-    ajouter("Minutes", x.minutes, y.minutes)
-    ajouter("Matchs", x.matchs, y.matchs)
-    ajouter("Fin de contrat", contrat(x), contrat(y), fmt=None)
-    ajouter("Taille", x.taille_cm, y.taille_cm, fmt="{:.0f} cm")
-    ajouter("Pied", x.pied_fort, y.pied_fort, fmt=None)
-    cx = (int(x.playerId), int(x.squadId), int(x.iterationId), x.position, x.archetype_courant)
-    cy = (int(y.playerId), int(y.squadId), int(y.iterationId), y.position, y.archetype_courant)
-    ajouter("Profils RCSC", _profils_top(cx), _profils_top(cy), fmt=None)
+    ajouter(f"{COURT} saison", [j.score for j in js], sens, "{:.1f}")
+    ajouter("Percentile saison", [j.percentile for j in js], sens)
+    ajouter("Performance", [j.performance for j in js], sens, "{:.1f}")
+    ajouter("Qualité actuelle", [j.get("qualite") for j in js], sens, "{:.1f}")
+    ajouter("Rang mondial", [j.rang_mondial for j in js], -1 if meme_poste else None)
+    ajouter("Progression", [j.get("progression") for j in js], +1, "{:+.1f}")
+    ajouter("Âge", [j.age for j in js], fmt="{:.1f}")
+    ajouter("Minutes", [j.minutes for j in js])
+    ajouter("Matchs", [j.matchs for j in js])
+    ajouter("Buts", [j.get("buts") for j in js], +1)
+    ajouter("Passes déc.", [j.get("passes_d") for j in js], +1)
+    ajouter("Fin de contrat", [contrat(j) for j in js], fmt=None)
+    ajouter("Taille", [j.taille_cm for j in js], fmt="{:.0f} cm")
+    ajouter("Pied", [j.pied_fort for j in js], fmt=None)
+    cles = [(int(j.playerId), int(j.squadId), int(j.iterationId), j.position, j.archetype_courant) for j in js]
+    ajouter("Profils RCSC", [_profils_top(c) for c in cles], fmt=None)
     for col, lab in (("pivot_score_pct", "Pivot aérien (percentile)"), ("cpa_centreur_score_pct", "CPA centreur (percentile)"),
                      ("cpa_receveur_score_pct", "CPA receveur (percentile)"),
                      ("cpa_cfd_score_pct", "CPA coup franc (percentile)")):
-        if pd.notna(x.get(col)) or pd.notna(y.get(col)):
-            ajouter(lab, x.get(col), y.get(col), +1)
+        vals = [j.get(col) for j in js]
+        if any(pd.notna(v) for v in vals):
+            ajouter(lab, vals, +1)
     # Piliers ajustes au niveau du club, comme dans la fiche (percentile du poste)
     pil = {}
-    for k, c in enumerate((cx, cy)):
+    for k, c in enumerate(cles):
         p = requete("""SELECT pilier, percentile, poids FROM fait_pilier
             WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?
             ORDER BY poids DESC""", c)
         if not p.empty:
             p = ajuster_piliers(p, tuple(c))
             for nom, v in zip(noms_piliers(p["pilier"], c[4]), p["percentile"]):   # memes noms que le graphe
-                pil.setdefault(nom, [None, None])[k] = v
+                pil.setdefault(nom, [None] * n)[k] = v
     if pil:
-        lignes.append(("Piliers (percentile du poste)", "", ""))
-        for nom, (vx, vy) in pil.items():
-            ajouter(f"   {nom}", vx, vy, +1 if meme_poste else None)
-    return pd.DataFrame(lignes, columns=["Critère", "X", "Y"])
+        lignes.append(("Piliers (percentile du poste)", *[""] * n))
+        for nom, vals in pil.items():
+            ajouter(f"   {nom}", vals, +1 if meme_poste else None)
+    return pd.DataFrame(lignes, columns=["Critère", *[f"J{k}" for k in range(n)]])
 
 
 def vue_comparaison(param: str) -> None:
-    """11/12/2026 (Alex) : deux fiches resume face a face (?comparer=cleX|cleY)."""
+    """11/12/2026 (Alex) : fiches resume face a face (?comparer=cle1|cle2|...).
+    12/12/2026 : V2, de 2 a CMP_MAX joueurs ; ajouter / retirer un joueur depuis la vue."""
     cles = []
-    for morceau in param.split("|")[:2]:
+    for morceau in param.split("|")[:CMP_MAX]:
         try:
             p_, s_, i_, pos_, a_ = morceau.split("~")
             cles.append((int(p_), int(s_), int(i_), pos_, a_))
@@ -6101,35 +6217,54 @@ def vue_comparaison(param: str) -> None:
             pass
     lignes = [requete(f"""SELECT {CHAMPS} FROM v_joueurs WHERE playerId=? AND squadId=? AND iterationId=?
         AND position=? AND archetype=? LIMIT 1""", c) for c in cles]
-    b1, b2, _ = st.columns([1.2, 1.2, 6])
+    b1, b2, b3, _ = st.columns([1.2, 1.2, 1.6, 4.4])
     if b1.button("← Retour", key="cmp_retour", width="stretch"):
         del st.query_params["comparer"]
         st.rerun()
     if len(cles) < 2 or any(l_.empty for l_ in lignes):
         st.error("Comparaison introuvable : le lien vient peut-être d'avant une mise à jour des données.")
         return
-    if b2.button("⇄ Inverser", key="cmp_inverser", width="stretch"):
-        st.query_params["comparer"] = "|".join(_cle_texte(c) for c in cles[::-1])
-        st.session_state["cmp_panier"] = st.session_state.get("cmp_panier", [])[::-1]
+    js = [l_.iloc[0] for l_ in lignes]
+    noms = [str(j.nom) for j in js]
+
+    def maj(nouvelles: list) -> None:
+        st.query_params["comparer"] = "|".join(_cle_texte(c) for c in nouvelles)
+        st.session_state["cmp_panier"] = [(c, noms[cles.index(c)]) for c in nouvelles]
         st.rerun()
-    x, y = lignes[0].iloc[0], lignes[1].iloc[0]
+
+    if len(cles) == 2 and b2.button("⇄ Inverser", key="cmp_inverser", width="stretch"):
+        maj(cles[::-1])
+    if len(cles) < CMP_MAX and b3.button("＋ Ajouter un joueur", key="cmp_plus", width="stretch",
+                                         help=f"Jusqu'à {CMP_MAX} joueurs comparés"):
+        cmp_dialogue(cles[0], noms[0], preset={_cle_texte(c): (c, noms[k], _cmp_lib(
+            js[k].club, js[k].saison, c[4], js[k].score, js[k].minutes)) for k, c in enumerate(cles) if k})
     st.markdown("#### Comparaison")
-    st.markdown(f"## {x.nom} · {y.nom}")
-    if x.archetype_courant != y.archetype_courant:
+    st.markdown("## " + " · ".join(noms))
+    if len(cles) > 2:   # retirer un joueur (il en reste au moins 2)
+        with st.container(horizontal=True, gap="small"):
+            for k, c in enumerate(cles):
+                if st.button(f"✕ {noms[k]}", key=f"cmp_moins_{k}", type="tertiary",
+                             help="Retirer de la comparaison"):
+                    maj([c_ for c_ in cles if c_ != c])
+    if len({j.archetype_courant for j in js}) > 1:
         st.caption("⚠️ Postes différents : score, percentile et piliers sont calculés chacun dans son poste ; "
                    "les piliers ne se comparent pas ligne à ligne.")
-    tab = _cmp_tableau(x, y)
-    nx, ny = str(x.nom), str(y.nom)
-    if nx == ny:
-        nx, ny = f"{nx} ({x.saison}, {x.club})", f"{ny} ({y.saison}, {y.club})"
-    st.dataframe(tab.rename(columns={"X": f"X · {nx}", "Y": f"Y · {ny}"}), hide_index=True, width="stretch",
-                 height=min(36 * (len(tab) + 1) + 4, 900))
-    st.caption("▲ = meilleur des deux (score, percentiles, piliers). Piliers ajustés au niveau du club, comme dans "
-               "la fiche.")
-    st.markdown("**X**")
-    fiche_resume(x, "cmpX")
-    st.markdown("**Y**")
-    fiche_resume(y, "cmpY")
+    tab = _cmp_tableau(js)
+    # Un meme joueur sur deux saisons : la saison et le club distinguent les colonnes.
+    entetes = [f"{k + 1} · {nm}" + (f" ({j.saison}, {j.club})" if noms.count(nm) > 1 else "")
+               for k, (nm, j) in enumerate(zip(noms, js))]
+    st.dataframe(tab.rename(columns={f"J{k}": e for k, e in enumerate(entetes)}), hide_index=True,
+                 width="stretch", height=min(36 * (len(tab) + 1) + 4, 1000))
+    st.caption("▲ = meilleur des joueurs comparés (score, percentiles, piliers : seulement à poste égal). "
+               "Piliers ajustés au niveau du club, comme dans la fiche.")
+    if len(js) == 2:
+        for k, j in enumerate(js):
+            st.markdown(f"**{entetes[k]}**")
+            fiche_resume(j, f"cmp{k}")
+    else:   # 3 a 5 joueurs : une fiche par onglet, pour ne pas allonger la page
+        for k, (o, j) in enumerate(zip(st.tabs(entetes), js)):
+            with o:
+                fiche_resume(j, f"cmp{k}")
 
 
 def _carte_minimale(m) -> None:
@@ -7077,6 +7212,8 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
     # ----------------------------------------------------------------- vue fiche
     # Ouverte depuis "Ses autres saisons" : prime sur la vue club et la recherche,
     # le bouton retour ramene la ou l'on etait (effectif du club ou recherche).
+    if st.session_state.pop("cmp_dialogue_differe", False):   # 12/12/2026 : ⚖️ clique dans la barre laterale
+        dialogue_comparer()
     if cmp_param:
         vue_comparaison(cmp_param)
     elif fiche_param:
