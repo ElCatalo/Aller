@@ -601,7 +601,7 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 .tri-niv{background:#fff;border:1px solid var(--trait);border-radius:5px;padding:.3rem .55rem .25rem;min-height:4.9rem;cursor:help;}
 .tri-niv-lab{font-family:var(--mono);font-size:.66rem;letter-spacing:.11em;text-transform:uppercase;color:var(--encre-3);font-weight:600;text-align:center;}
 .tri-niv svg{display:block;margin:.05rem 0;}
-.tri-niv-val{display:flex;justify-content:space-between;gap:.4rem;font-family:var(--mono);font-size:.74rem;font-weight:600;white-space:nowrap;}
+.tri-niv-val{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 .4rem;font-family:var(--mono);font-size:.74rem;font-weight:600;white-space:nowrap;}
 .tri-prog-lab{font-family:var(--mono);font-size:.74rem;letter-spacing:.11em;text-transform:uppercase;color:var(--encre-3);font-weight:600;margin-top:.15rem;}
 [class*="st-key-tri_infos_"] p{font-size:.88rem;margin-bottom:.1rem;line-height:1.35;}
 [class*="st-key-tri_infos_"] [data-testid="stVerticalBlock"]{gap:.1rem;}
@@ -6047,22 +6047,28 @@ def _case_progression(j) -> str:
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def _refs_niveau() -> tuple[float, float]:
-    """Ratings de reference : club du RSC Charleroi (squadId 374) et moyenne de la JPL, saison RCSC la plus recente."""
+def _refs_niveau() -> tuple[float, float, tuple]:
+    """Ratings de reference : club du RSC Charleroi (squadId 374), moyenne de la JPL et rating de chaque club JPL
+    (13/12/2026 : plage reelle de la JPL sur la regle), saison RCSC la plus recente."""
     r = requete(f"""SELECT avg(club_rating) AS c, avg(competition_avg_rating) AS l FROM v_joueurs
         WHERE squadId=374 AND {FIN_SAISON_SQL} = (SELECT max({FIN_SAISON_SQL}) FROM v_joueurs WHERE squadId=374)""")
-    return float(r["c"].iloc[0]), float(r["l"].iloc[0])
+    t = requete(f"""SELECT squadId, avg(club_rating) AS r FROM v_joueurs
+        WHERE competition ILIKE 'Jupiler Pro League%' AND club_rating IS NOT NULL
+          AND {FIN_SAISON_SQL} = (SELECT max({FIN_SAISON_SQL}) FROM v_joueurs WHERE squadId=374)
+        GROUP BY squadId""")
+    return float(r["c"].iloc[0]), float(r["l"].iloc[0]), tuple(sorted(t["r"].astype(float)))
 
 
 def _case_niveau(j) -> str:
     """12/12/2026 (Alex) : case « Niveau club · ligue » de la fiche resume. Regle a echelle FIXE (rating Impect
-    x100, de 30 a 100) pour que l'oeil compare d'une fiche a l'autre : trait noir = Charleroi (bande grise = ±5,
-    meme niveau), pointille = moyenne JPL. Point plein = club du joueur, couleur selon l'ecart a Charleroi ;
+    x100, de 30 a 100) pour que l'oeil compare d'une fiche a l'autre : trait noir = Charleroi, bande grise = plage
+    de la JPL (du dernier au 1er club, un tiret par club ; 13/12/2026, avant : Charleroi ±5, lu a tort comme la
+    plage JPL) + rang JPL equivalent. Point plein = club du joueur, couleur selon l'ecart a Charleroi ;
     anneau = son championnat, couleur selon l'ecart a la moyenne JPL. Vert = plus haut, gris = proche (±5),
     orange = un peu plus bas (5 a 15), rouge = nettement plus bas. Le niveau n'est pas la qualite du joueur :
     il dit si ses chiffres ont ete obtenus plus haut ou plus bas que chez nous (le Score l'integre deja)."""
     import html
-    rc, rl = _refs_niveau()
+    rc, rl, jpl = _refs_niveau()
     c, l = j.get("rating_club"), j.get("rating_ligue")
     LO, HI, W, H = 0.30, 1.0, 200, 40
 
@@ -6081,12 +6087,17 @@ def _case_niveau(j) -> str:
 
     cc, tc = ton(c, rc)
     cl, tl = ton(l, rl)
-    svg = [f'<svg viewBox="0 0 {W} {H}" width="100%">',
-           f'<rect x="{x(rc - .05):.1f}" y="13" width="{x(rc + .05) - x(rc - .05):.1f}" height="14" fill="#ECECEC"/>',
-           f'<line x1="7" y1="20" x2="{W - 7}" y2="20" stroke="#BDBDBD" stroke-width="1.5"/>',
-           f'<line x1="{x(rl):.1f}" y1="13" x2="{x(rl):.1f}" y2="27" stroke="#9E9E9E" stroke-width="1.3" stroke-dasharray="2,2"/>',
-           f'<text x="{x(rl):.1f}" y="38" font-size="8.5" fill="#9E9E9E" text-anchor="middle">JPL</text>',
-           f'<line x1="{x(rc):.1f}" y1="11" x2="{x(rc):.1f}" y2="29" stroke="#111" stroke-width="2"/>',
+    svg = [f'<svg viewBox="0 0 {W} {H}" width="100%">']
+    if jpl:
+        a, b = x(jpl[0]), x(jpl[-1])
+        svg.append(f'<rect x="{a:.1f}" y="14" width="{b - a:.1f}" height="12" fill="#E6E6E6"/>')
+    svg.append(f'<line x1="7" y1="20" x2="{W - 7}" y2="20" stroke="#BDBDBD" stroke-width="1.5"/>')
+    for v in jpl:   # un tiret par club JPL
+        svg.append(f'<line x1="{x(v):.1f}" y1="15" x2="{x(v):.1f}" y2="25" stroke="#A8A8A8" stroke-width="1"/>')
+    if jpl:
+        svg.append(f'<text x="{(a + b) / 2:.1f}" y="38" font-size="8" fill="#8A8A8A" text-anchor="middle">'
+                   f'{html.escape(tr("JPL : du dernier au 1er"))}</text>')
+    svg += [f'<line x1="{x(rc):.1f}" y1="11" x2="{x(rc):.1f}" y2="29" stroke="#111" stroke-width="2"/>',
            f'<text x="{x(rc):.1f}" y="8.5" font-size="8.5" font-weight="700" fill="#111" text-anchor="middle">RCSC</text>']
     if pd.notna(l):
         svg.append(f'<circle cx="{x(l):.1f}" cy="20" r="5.5" fill="#fff" stroke="{cl}" stroke-width="2.2"/>')
@@ -6095,12 +6106,16 @@ def _case_niveau(j) -> str:
     svg.append("</svg>")
     vc = f"{100 * c:.0f}" if pd.notna(c) else "—"
     vl = f"{100 * l:.0f}" if pd.notna(l) else "—"
+    rang = ""
+    if pd.notna(c) and jpl:   # rang qu'aurait le club en JPL (au rating Impect)
+        n = 1 + sum(v > c + 1e-9 for v in jpl)
+        rang = f" · {tr('sous la JPL')}" if c < jpl[0] - 1e-9 else f" · {tr('≈ rang JPL')} {n}"
     aide = (f"{tr('Rating Impect du club et rating moyen de son championnat (sur 100).')} "
             f"● {tr('club comparé à Charleroi')} ({100 * rc:.0f}) · ○ {tr('championnat comparé à la moyenne JPL')} "
-            f"({100 * rl:.0f}). {tr('Bande grise = même niveau que Charleroi (±5). Vert = plus haut, orange = un peu plus bas (5 à 15), rouge = nettement plus bas.')}")
+            f"({100 * rl:.0f}). {tr('Bande grise = plage de la JPL, du dernier au 1er club (un tiret par club) ; rang JPL = place qu’aurait le club en JPL au rating Impect. Vert = plus haut que Charleroi, gris = proche (±5), orange = un peu plus bas (5 à 15), rouge = nettement plus bas.')}")
     return (f'<div class="tri-niv" title="{html.escape(aide)}"><div class="tri-niv-lab">{tr("Niveau club · ligue")}</div>'
             + "".join(svg)
-            + f'<div class="tri-niv-val"><span style="color:{cc}">● {tr("Club")} {vc} {tc}</span>'
+            + f'<div class="tri-niv-val"><span style="color:{cc}">● {tr("Club")} {vc} {tc}{rang}</span>'
               f'<span style="color:{cl}">○ {tr("Ligue")} {vl} {tl}</span></div></div>')
 
 

@@ -1514,7 +1514,11 @@
 "club comparé à Charleroi": "club compared with Charleroi",
 "championnat comparé à la moyenne JPL": "league compared with the JPL average",
 "Bande grise = même niveau que Charleroi (±5). Vert = plus haut, orange = un peu plus bas (5 à 15), rouge = nettement plus bas.": "Grey band = same level as Charleroi (±5). Green = higher, orange = slightly lower (5 to 15), red = clearly lower.",
-"Couleur = écart à la moyenne des joueurs comparés : vert / vert clair au-dessus, orange / rouge en dessous, noir si l'écart n'est pas significatif (moins de 5 pts de percentile, 2 pts de score).": "Colour = gap to the average of the compared players: green / light green above, orange / red below, black if the gap is not meaningful (under 5 percentile points, 2 score points)."
+"Couleur = écart à la moyenne des joueurs comparés : vert / vert clair au-dessus, orange / rouge en dessous, noir si l'écart n'est pas significatif (moins de 5 pts de percentile, 2 pts de score).": "Colour = gap to the average of the compared players: green / light green above, orange / red below, black if the gap is not meaningful (under 5 percentile points, 2 score points).",
+"JPL : du dernier au 1er": "JPL: last to 1st",
+"sous la JPL": "below JPL",
+"≈ rang JPL": "≈ JPL rank",
+"Bande grise = plage de la JPL, du dernier au 1er club (un tiret par club) ; rang JPL = place qu’aurait le club en JPL au rating Impect. Vert = plus haut que Charleroi, gris = proche (±5), orange = un peu plus bas (5 à 15), rouge = nettement plus bas.": "Grey band = JPL range, from the last to the 1st club (one tick per club); JPL rank = where the club would rank in the JPL by Impect rating. Green = higher than Charleroi, grey = close (±5), orange = slightly lower (5 to 15), red = clearly lower."
 },
 "f": [
 [
