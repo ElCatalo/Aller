@@ -6352,14 +6352,11 @@ def vue_comparaison(param: str) -> None:
                "Piliers ajustés au niveau du club, comme dans la fiche.")
     st.caption("Couleur = écart à la moyenne des joueurs comparés : vert / vert clair au-dessus, orange / rouge "
                "en dessous, noir si l'écart n'est pas significatif (moins de 5 pts de percentile, 2 pts de score).")
-    if len(js) == 2:
-        for k, j in enumerate(js):
-            st.markdown(f"**{entetes[k]}**")
-            fiche_resume(j, f"cmp{k}")
-    else:   # 3 a 5 joueurs : une fiche par onglet, pour ne pas allonger la page
-        for k, (o, j) in enumerate(zip(st.tabs(entetes), js)):
-            with o:
-                fiche_resume(j, f"cmp{k}")
+    # 12/12/2026 (Alex) : fiches l'une sous l'autre quel que soit le nombre (2 a 5). Les onglets essayes
+    # pour 3+ joueurs genaient la lecture et dessinaient la heatmap des onglets caches en tout petit.
+    for k, j in enumerate(js):
+        st.markdown(f"**{entetes[k]}**")
+        fiche_resume(j, f"cmp{k}")
 
 
 def _carte_minimale(m) -> None:
