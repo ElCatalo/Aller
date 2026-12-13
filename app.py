@@ -435,7 +435,7 @@ def _i18n_installer() -> None:
     DeltaGenerator._i18n_pose = True
 
 
-ONGLETS = ["Scouting saison", "Graphiques", "Tri & listes", "Monitoring", "Jeu sous pression", "Jeunes internationaux",
+ONGLETS = ["Accueil", "Scouting saison", "Graphiques", "Tri & listes", "Monitoring", "Jeu sous pression", "Jeunes internationaux",
            "Sporting de Charleroi"]
 # Sous-onglets de « Tri & listes » (25/11/2026, nouveau systeme de shortlists par poste).
 TRI_ONGLETS = ["Trier", "Alertes", "Listes"]
@@ -1446,7 +1446,7 @@ MON = params_monitoring()
 # ----------------------------------------------------------------- onglets
 # Onglets a execution paresseuse : seul l'onglet ouvert calcule sa page, et la
 # barre laterale s'adapte (periode et minutes sur la periode en Monitoring).
-onglet_saison, onglet_graph, onglet_tri, onglet_mon, onglet_pression, onglet_jeunes, onglet_rcsc = st.tabs(
+onglet_accueil, onglet_saison, onglet_graph, onglet_tri, onglet_mon, onglet_pression, onglet_jeunes, onglet_rcsc = st.tabs(
     ONGLETS, key="onglet", on_change="rerun")
 # Onglet « Tri & listes » (25/11/2026) : trois sous-onglets, paresseux eux aussi.
 # Trier et Listes lisent les filtres du scouting de saison ; Alertes ceux du
@@ -1472,6 +1472,11 @@ VUE_RCSC = bool(onglet_rcsc.open)
 # Onglet « Graphiques » (07/12/2026) : nuages de points par thematique (themes_graphiques.py),
 # memes filtres que le Scouting saison, sans le classement de 500 lignes.
 VUE_GRAPH = bool(onglet_graph.open)
+# Onglet « Accueil » (13/12/2026, Alex) : tableau de bord, ouvert par defaut. Avec ?fiche=,
+# ?club= ou ?comparer= dans l'URL (lien partage), il se comporte comme le Scouting saison :
+# la fiche s'affiche dans l'onglet ouvert (cf. le bloc « with (...) » plus bas).
+VUE_ACCUEIL = bool(onglet_accueil.open) and not any(
+    k in st.query_params for k in ("fiche", "club", "comparer"))
 
 # ----------------------------------------------------------------- filtres
 with st.sidebar:
@@ -3024,7 +3029,7 @@ def page_courante(filtre: str) -> int:
     return st.session_state.get("page", 0)
 
 
-if not MONITORING and not VUE_RCSC and not VUE_PRESSION and not VUE_JEUNES:
+if not MONITORING and not VUE_RCSC and not VUE_PRESSION and not VUE_JEUNES and not VUE_ACCUEIL:
     # Profil RCSC : meme joueur-saison, meme pool. Plus de verdict : filtre sur
     # le score de correspondance lui-meme (cf. profils_rcsc.py).
     _SOUS_PROFIL = """FROM fait_profil p WHERE p.playerId = v_joueurs.playerId AND p.squadId = v_joueurs.squadId
@@ -7730,7 +7735,8 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
       onglet_mon if MONITORING else
       onglet_graph if VUE_GRAPH else
       onglet_rcsc if VUE_RCSC else
-      onglet_pression if VUE_PRESSION else onglet_saison):
+      onglet_pression if VUE_PRESSION else
+      onglet_accueil if onglet_accueil.open else onglet_saison):
     # Rappel visible sur chaque vue : un Score lu avec des poids modifies ne doit
     # jamais pouvoir etre pris pour le Score d'origine.
     if POIDS_MODIFIES:
@@ -7815,7 +7821,7 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
     elif VUE_GRAPH:
         vue_graphiques()
 
-    elif VUE_RCSC or VUE_PRESSION or VUE_JEUNES:
+    elif VUE_RCSC or VUE_PRESSION or VUE_JEUNES or VUE_ACCUEIL:
         # L'onglet maison se dessine dans son propre bloc plus bas : ici on ne
         # fait rien, surtout pas le classement (ses donnees ne sont meme pas
         # calculees quand cet onglet est ouvert).
@@ -8997,6 +9003,240 @@ for nom_liste in ["exclus"]:
                     "Exporter la liste (Excel)", _xlsx, f"{nom_liste}.xlsx",
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     key=f"dlx_{nom_liste}", width="stretch")
+
+
+# ======================================================================= accueil
+# 13/12/2026 (Alex) : onglet « Accueil », tableau de bord commun a tous les utilisateurs
+# (les listes Tri sont partagees). Blocs : etat des donnees, raccourcis, alertes du jour,
+# etat des listes, contrats proches des joueurs suivis, effectif Charleroi. Les tableaux
+# de joueurs sont cliquables (fiche complete). Requetes courtes, en cache (requete()).
+ACCUEIL_LISTES_CONTRAT = ("tres_interessant", "suivi")   # listes surveillees pour les contrats
+ACCUEIL_MOIS_CONTRAT = 12                                   # horizon des contrats proches
+_GIF_VIDE = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+
+
+def _accueil_lignes(paires: pd.DataFrame) -> pd.DataFrame:
+    """Ligne la plus recente de chaque (playerId, archetype) demande, avec de quoi ouvrir la fiche."""
+    if paires.empty:
+        return pd.DataFrame()
+    pids = sorted({int(p) for p in paires["playerId"]})
+    d = requete(f"""SELECT playerId, archetype, nom, club, squadId, iterationId, position,
+               round(score_percentile, 0) AS pct, round(age_years, 1) AS age,
+               minutes_jouees AS minutes, contrat_fin, saison
+        FROM v_joueurs WHERE playerId IN ({','.join('?' * len(pids))})
+        QUALIFY row_number() OVER (PARTITION BY playerId, archetype
+                                   ORDER BY {FIN_SAISON_SQL} DESC, minutes_jouees DESC) = 1""",
+                tuple(pids))
+    if d.empty:
+        return d
+    paires = paires.assign(playerId=pd.to_numeric(paires["playerId"]).astype("int64"))
+    d = d.assign(playerId=pd.to_numeric(d["playerId"]).astype("int64"))
+    return paires.merge(d, on=["playerId", "archetype"], how="inner")
+
+
+def _teinte_pct(v) -> str:
+    """Fond rouge -> jaune -> vert selon le percentile (0 -> 100), en teinte legere."""
+    if pd.isna(v):
+        return ""
+    t = max(0.0, min(1.0, float(v) / 100))
+    rouge, jaune, vert = (215, 48, 39), (254, 224, 139), (26, 152, 80)
+    a, z, u = (rouge, jaune, t * 2) if t < 0.5 else (jaune, vert, t * 2 - 1)
+    r, g, b = (round(a[i] + (z[i] - a[i]) * u) for i in range(3))
+    return f"background-color: rgba({r},{g},{b},0.35)"
+
+
+def _accueil_tableau(d: pd.DataFrame, colonnes: dict, formats: dict, cle: str) -> None:
+    """Tableau cliquable -> fiche complete. Cle tournante : au retour de la fiche,
+    l'ancienne selection ne rouvre pas la fiche."""
+    tour = st.session_state.get("_acc_tour", 0)
+    vue = d.reset_index(drop=True).copy()
+    if "blason" in colonnes:
+        vue["blason"] = vue["squadId"].map(url_blason).fillna(_GIF_VIDE)
+    sty = vue[list(colonnes)].style.format(formats, na_rep="")
+    for c in ("pct", "pct_q"):
+        if c in colonnes:
+            sty = sty.map(_teinte_pct, subset=[c])
+    ev = st.dataframe(sty, hide_index=True, width="stretch", key=f"{cle}_{tour}",
+                      on_select="rerun", selection_mode="single-row", column_config=colonnes)
+    lignes = ev.selection["rows"] if ev and "rows" in ev.selection else []
+    if lignes:
+        r = vue.iloc[lignes[0]]
+        st.session_state["_acc_tour"] = tour + 1
+        ouvrir_fiche(r["playerId"], r["squadId"], r["iterationId"], r["position"], r["archetype"])
+
+
+def _col(titre: str, **kw):
+    return st.column_config.Column(tr(titre), **kw)
+
+
+def _poste(a) -> str:
+    return tr(ARCHETYPES.get(a, a))
+
+
+def _accueil_donnees() -> None:
+    st.markdown("##### " + tr("État des données"))
+    k1, k2, k3, k4 = st.columns(4)
+    _gl = pd.to_datetime(genere_le, errors="coerce")
+    k1.metric(tr("Données du"), genere_le if pd.isna(_gl) else f"{_gl:%d/%m/%Y %H:%M}")
+    if MON is not None:
+        m = requete("""SELECT max(date) AS d,
+                count(DISTINCT matchId) FILTER (WHERE date > (SELECT max(date) FROM mon.mon_match)
+                                                - to_days(7)) AS n
+            FROM mon.mon_match""").iloc[0]
+        _d = pd.to_datetime(m["d"], errors="coerce")
+        k2.metric(tr("Dernier match"), "—" if pd.isna(_d) else f"{_d:%d/%m/%Y}")
+        k3.metric(tr("Matchs (7 jours)"), f"{int(m['n']):,}".replace(",", " "))
+    n = requete(f"""SELECT count(DISTINCT competition) AS n FROM v_joueurs
+        WHERE {FIN_SAISON_SQL} >= (SELECT max({FIN_SAISON_SQL}) FROM v_joueurs) - 1""").iloc[0]["n"]
+    k4.metric(tr("Championnats en cours"), int(n))
+
+
+def _aller(onglet: str, sous: str | None = None) -> None:
+    st.session_state["onglet"] = tr(onglet)
+    if sous:
+        st.session_state["tri_onglet"] = tr(sous)
+
+
+RACCOURCIS = [("Trier", ":material/style:", "Tri & listes", "Trier"),
+              ("Alertes", ":material/notifications:", "Tri & listes", "Alertes"),
+              ("Listes", ":material/checklist:", "Tri & listes", "Listes"),
+              ("Scouting", ":material/search:", "Scouting saison", None),
+              ("Monitoring", ":material/monitoring:", "Monitoring", None),
+              ("Graphiques", ":material/scatter_plot:", "Graphiques", None),
+              ("Charleroi", ":material/stadium:", "Sporting de Charleroi", None)]
+
+
+def _accueil_raccourcis() -> None:
+    st.markdown("##### " + tr("Raccourcis"))
+    for col, (lib, ico, ong, sous) in zip(st.columns(len(RACCOURCIS)), RACCOURCIS):
+        col.button(tr(lib), icon=ico, key=f"acc_va_{lib}", width="stretch",
+                   on_click=_aller, args=(ong, sous))
+
+
+def _accueil_alertes() -> None:
+    if MON is None:
+        st.markdown("##### " + tr("Alertes du jour"))
+        st.caption(tr("Monitoring indisponible."))
+        return
+    jours = int(MON["periode_defaut"])
+    classes = {int(r[0]) for r in sql_listes("SELECT DISTINCT playerId FROM tri_listes", [])}
+    paires = [(i, a) for a in ARCHETYPES for i in _alerte_400_mon(a, jours, MINUTES_ALERTE)
+              if i not in classes]
+    d = _accueil_lignes(pd.DataFrame(paires, columns=["playerId", "archetype"]))
+    st.markdown("##### " + tr("Alertes du jour") + (f" · {len(d)}" if not d.empty else ""))
+    st.caption(tr("Pas encore triés : le total de la saison à leur poste a franchi {m} minutes sur les "
+                  "{j} derniers jours.").format(m=MINUTES_ALERTE, j=jours))
+    if d.empty:
+        st.caption(tr("Aucune nouvelle alerte."))
+        return
+    compte = d["archetype"].value_counts()
+    st.caption(" · ".join(f"{a} {int(compte[a])}" for a in ARCHETYPES if a in compte))
+    d = d.assign(poste=d["archetype"].map(_poste)).sort_values("pct", ascending=False).head(15)
+    _accueil_tableau(d, {"blason": st.column_config.ImageColumn("", width=30),
+                         "nom": _col("Joueur"), "poste": _col("Poste"), "club": _col("Club"),
+                         "age": _col("Âge"), "minutes": _col("Min."), "pct": _col("Score pct")},
+                     {"age": "{:.1f}", "minutes": "{:.0f}", "pct": "{:.0f}"}, "acc_alertes")
+
+
+def _accueil_listes() -> None:
+    st.markdown("##### " + tr("État des listes"))
+    t = tri_places()
+    if t.empty:
+        st.caption(tr("Aucun joueur classé."))
+        return
+    postes = [a for a in ARCHETYPES] + sorted(set(t["archetype"].dropna()) - set(ARCHETYPES))
+    cats = list(TRI_CATEGORIES)
+    piv = (pd.crosstab(t["archetype"], t["categorie"])
+             .reindex(index=postes, columns=cats, fill_value=0))
+    piv["Total"] = piv.sum(axis=1)
+    piv.index = [_poste(a) for a in piv.index]
+    piv.columns = [tr(TRI_CATEGORIES[c][2]) if c in TRI_CATEGORIES else tr(c) for c in piv.columns]
+    st.dataframe(piv, width="stretch")
+    st.markdown("###### " + tr("Derniers mouvements"))
+    t = t.assign(_le=pd.to_datetime(t["modifie_le"], errors="coerce")).sort_values("_le", ascending=False)
+    der = pd.DataFrame({
+        tr("Joueur"): t["nom"], tr("Poste"): t["archetype"].map(_poste),
+        tr("Liste"): t["categorie"].map(lambda c: tr(TRI_CATEGORIES[c][2]) if c in TRI_CATEGORIES else c),
+        tr("Par"): t["modifie_par"].fillna(""),
+        tr("Le"): t["_le"].dt.strftime("%d/%m %H:%M").fillna("")}).head(6)
+    st.dataframe(der, hide_index=True, width="stretch")
+
+
+def _accueil_contrats() -> None:
+    st.markdown("##### " + tr("Contrats proches"))
+    st.caption(tr("Joueurs des listes « Suivi très intéressant » et « Suivi » dont le contrat finit dans "
+                  "les {n} mois.").format(n=ACCUEIL_MOIS_CONTRAT))
+    t = tri_places()
+    t = t[t["categorie"].isin(ACCUEIL_LISTES_CONTRAT)]
+    d = _accueil_lignes(t[["playerId", "archetype", "categorie"]])
+    if not d.empty:
+        fin = pd.to_datetime(d["contrat_fin"], errors="coerce")
+        auj = pd.Timestamp.today().normalize()
+        d = d.assign(_fin=fin)[(fin >= auj) & (fin <= auj + pd.DateOffset(months=ACCUEIL_MOIS_CONTRAT))]
+    if d.empty:
+        st.caption(tr("Aucun contrat ne finit dans cet horizon."))
+        return
+    d = d.sort_values(["_fin", "pct"], ascending=[True, False]).drop_duplicates("playerId")
+    d = d.assign(contrat=d["_fin"].dt.strftime("%m/%Y"), poste=d["archetype"].map(_poste),
+                 liste=d["categorie"].map(lambda c: tr(TRI_CATEGORIES[c][2])))
+    _accueil_tableau(d, {"blason": st.column_config.ImageColumn("", width=30),
+                         "nom": _col("Joueur"), "poste": _col("Poste"), "club": _col("Club"),
+                         "liste": _col("Liste"), "contrat": _col("Contrat"), "pct": _col("Score pct")},
+                     {"pct": "{:.0f}"}, "acc_contrats")
+
+
+def _accueil_effectif() -> None:
+    st.markdown("##### " + tr("Effectif Charleroi"))
+    d = requete(f"""SELECT playerId, archetype, nom, squadId, iterationId, position, saison,
+               round(score_percentile, 0) AS pct, round(qualite_percentile, 0) AS pct_q,
+               minutes_jouees AS minutes, round(age_years, 1) AS age
+        FROM v_joueurs WHERE squadId = ?
+          AND {FIN_SAISON_SQL} = (SELECT max({FIN_SAISON_SQL}) FROM v_joueurs WHERE squadId = ?)
+        QUALIFY row_number() OVER (PARTITION BY archetype ORDER BY minutes_jouees DESC) = 1""",
+                (RCSC_SQUAD_ID, RCSC_SQUAD_ID))
+    if d.empty:
+        st.caption(tr("Aucun joueur du RSC Charleroi dans cette base."))
+        return
+    ordre = {a: i for i, a in enumerate(ARCHETYPES)}
+    d = d.assign(_o=d["archetype"].map(ordre).fillna(99), poste=d["archetype"].map(_poste)).sort_values("_o")
+    faibles = d.dropna(subset=["pct"]).nsmallest(2, "pct")
+    st.caption(tr("Saison {s} : le joueur le plus utilisé à chaque poste. Postes les plus faibles : {f}.").format(
+        s=d["saison"].iloc[0], f=", ".join(f"{p} ({v:.0f})" for p, v in zip(faibles["poste"], faibles["pct"]))))
+    _accueil_tableau(d, {"poste": _col("Poste"), "nom": _col("Joueur"), "age": _col("Âge"),
+                         "minutes": _col("Min."), "pct": _col("Score pct"), "pct_q": _col("Qualité pct")},
+                     {"age": "{:.1f}", "minutes": "{:.0f}", "pct": "{:.0f}", "pct_q": "{:.0f}"}, "acc_effectif")
+
+
+def _bloc_sur(f) -> None:
+    """Un bloc en panne (base des listes injoignable...) ne casse pas la page."""
+    try:
+        f()
+    except Exception as e:                     # noqa: BLE001 -- affichage seulement
+        st.caption(f"{tr('Bloc indisponible')} ({type(e).__name__})")
+
+
+def vue_accueil() -> None:
+    st.markdown("#### " + tr("Tableau de bord"))
+    st.title(tr("Accueil"))
+    rayures(fine=True)
+    _bloc_sur(_accueil_donnees)
+    _bloc_sur(_accueil_raccourcis)
+    st.caption(":material/touch_app: " + tr("Clique sur une ligne pour ouvrir la fiche."))
+    g, d = st.columns(2, gap="large")
+    with g:
+        _bloc_sur(_accueil_alertes)
+    with d:
+        _bloc_sur(_accueil_listes)
+    g, d = st.columns(2, gap="large")
+    with g:
+        _bloc_sur(_accueil_contrats)
+    with d:
+        _bloc_sur(_accueil_effectif)
+
+
+with onglet_accueil:
+    if VUE_ACCUEIL:
+        vue_accueil()
 
 
 # 13/12/2026 (Alex) : double-clic sur « Fin de contrat » / « Taille » d'une fiche -> fenetre de correction
