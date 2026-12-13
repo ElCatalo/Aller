@@ -6990,10 +6990,12 @@ def _colonnes_liste(df: pd.DataFrame, liste: bool = True) -> list[str]:
     feux_cols = [f"feu_{c_}" for c_ in TRI_FEUX]
     # 13/12/2026 : blason du club (image Impect) juste avant son nom. Ajoute ici au tableau lui-meme :
     # cette fonction est appelee sur le DataFrame affiche, juste avant st.dataframe.
-    if "squadId" in df and "blason" not in df:
+    if "squadId" in df and "blason" not in df and _identite()[1]:      # base sans blasons : pas de colonne
         try:
+            # club sans image : pixel transparent (une cellule vide affichait « None »)
             df["blason"] = pd.to_numeric(df["squadId"], errors="coerce").map(
-                lambda s: url_blason(s) if pd.notna(s) else None)
+                lambda s: url_blason(s) if pd.notna(s) else None).fillna(
+                "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
         except Exception:                   # noqa: BLE001 -- vue en lecture seule : pas de blason
             pass
     cols = ["choisir", "nom", *feux_cols, "age", "blason", "club", "competition", "saison", "score", "percentile", "profil_principal",
@@ -7259,7 +7261,7 @@ def vue_listes() -> None:
             dest = a1.selectbox(
                 "Déplacer la sélection vers", cibles, key=f"tri_dest_{arch}_{code}",
                 format_func=lambda c_: (tr("↩ Remettre à trier") if c_ == TRI_A_TRIER
-                                        else f"{TRI_CATEGORIES[c_][1]} {tr(TRI_CATEGORIES[c_][0])}"))
+                                        else tr(TRI_CATEGORIES[c_][0])))   # menu : pas d'icone Material
             if a2.button(f"Déplacer ({len(ids_sel)})", key=f"tri_dep_{arch}_{code}", disabled=not ids_sel,
                          width="stretch", help="Coche une ou plusieurs lignes du tableau."):
                 for pid in ids_sel:
