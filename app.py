@@ -15,6 +15,7 @@ LANCEMENT :
 from __future__ import annotations
 
 import hashlib
+import html
 import hmac
 import os
 import re
@@ -457,7 +458,7 @@ def _i18n_basculer() -> None:
 def bouton_langue(cle: str) -> None:
     """Bouton de bascule francais <-> anglais (absent si le fichier de traductions manque)."""
     if _i18n_dico() is not None:
-        st.button("🇫🇷 Version française" if anglais() else "🇬🇧 English version", key=cle,
+        st.button(":material/translate: Version française" if anglais() else ":material/translate: English version", key=cle,
                   on_click=_i18n_basculer, width="stretch")
 
 
@@ -605,6 +606,26 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 .tri-prog-lab{font-family:var(--mono);font-size:.74rem;letter-spacing:.11em;text-transform:uppercase;color:var(--encre-3);font-weight:600;margin-top:.15rem;}
 [class*="st-key-tri_infos_"] p{font-size:.88rem;margin-bottom:.1rem;line-height:1.35;}
 [class*="st-key-tri_infos_"] [data-testid="stVerticalBlock"]{gap:.1rem;}
+/* 13/12/2026 : identite (drapeaux, blasons) et mouvements sobres */
+.rcsc-drapeau{height:.82em;width:auto;border-radius:2px;box-shadow:0 0 0 1px rgba(0,0,0,.14);vertical-align:-.04em;margin-left:.32rem;}
+.rcsc-drapeaux{display:inline-flex;align-items:center;white-space:nowrap;}
+.rcsc-drapeaux.grand .rcsc-drapeau{height:1.05rem;margin-left:.42rem;}
+.rcsc-blason{height:1.25rem;width:1.25rem;object-fit:contain;vertical-align:middle;margin-right:.4rem;}
+.rcsc-lieu{display:flex;align-items:center;flex-wrap:wrap;gap:0 .1rem;color:var(--encre-3);font-size:.795rem;line-height:1.5;margin:-.15rem 0 .1rem;}
+.rcsc-lieu.grand .rcsc-blason{height:1.6rem;width:1.6rem;}
+.rcsc-manuel{font-family:var(--mono);font-size:.62rem;letter-spacing:.08em;text-transform:uppercase;color:var(--encre-3);border:1px solid var(--trait-fort);border-radius:3px;padding:0 .25rem;margin-left:.3rem;}
+@keyframes rcsc-apparition{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:none;}}
+[data-testid="stMetric"],[data-testid="stDataFrame"],[data-testid="stPlotlyChart"],[data-testid="stExpander"],[role="tabpanel"],[class*="st-key-tri_carte_"],[class*="st-key-case_rcsc_"]{animation:rcsc-apparition .28s cubic-bezier(.2,.7,.2,1) both;}
+[data-testid="stMetric"],[class*="st-key-tri_carte_"],[class*="st-key-case_rcsc_"],[data-testid="stExpander"]{transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease;}
+[data-testid="stMetric"]:hover{transform:translateY(-1px);box-shadow:0 3px 10px rgba(12,12,13,.05);border-color:var(--trait-fort);}
+[class*="st-key-case_rcsc_"]:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(12,12,13,.09);}
+[class*="st-key-tri_carte_"]:hover{box-shadow:0 4px 18px rgba(12,12,13,.05);}
+.stTabs [data-baseweb="tab-highlight"]{transition:transform .26s cubic-bezier(.2,.7,.2,1),width .26s cubic-bezier(.2,.7,.2,1)!important;}
+.stTabs [data-baseweb="tab"]{transition:color .15s ease,box-shadow .15s ease;}
+.stTabs [data-baseweb="tab"]:not([aria-selected="true"]):hover{box-shadow:inset 0 -1px 0 var(--trait-fort);}
+.modebar-container{display:none!important;}
+[data-testid="stIconMaterial"]{vertical-align:-.14em;}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
 /* ecran de connexion : respiration verticale */
 .rcsc-accueil{padding-top:4.5rem;}
 </style>"""
@@ -635,8 +656,10 @@ pio.templates["rcsc"] = go.layout.Template(layout=dict(
     yaxis=dict(gridcolor=_TRAIT_G, zerolinecolor=_TRAIT_G, linecolor=_TRAIT_G,
                tickfont=dict(size=11, color=_GRIS), title_font=dict(size=11, color=_GRIS)),
     legend=dict(font=dict(size=11), bgcolor=_PAPIER_G, borderwidth=0),
-    hoverlabel=dict(font=dict(family="Inter, sans-serif", size=12),
-                    bgcolor="#FFFFFF", bordercolor=_TRAIT_G),
+    # 13/12/2026 : infobulles de la charte (texte noir, aligne a gauche, noms entiers)
+    hoverlabel=dict(font=dict(family="Inter, sans-serif", size=12, color=_ENCRE),
+                    bgcolor="#FFFFFF", bordercolor="#C9C9C2", align="left", namelength=-1),
+    title=dict(font=dict(family="Inter, sans-serif", size=13, color=_ENCRE)),
     margin=dict(t=18, b=8, l=8, r=8),
 ))
 pio.templates.default = "plotly_white+rcsc"
@@ -1158,7 +1181,9 @@ def requete(sql: str, params: tuple = ()) -> pd.DataFrame:
     # Apres la ponderation : ses rangs recalcules portent alors sur la vue filtree.
     if globals().get("VOISINS_DISPO") and not voisins_actifs():
         sql = sql_sans_voisins(sql)
-    return _requete(sql, params, "jeunes" if BASE_JEUNES and JEUNES_DB is not None else "principale")
+    _df = _requete(sql, params, "jeunes" if BASE_JEUNES and JEUNES_DB is not None else "principale")
+    # 13/12/2026 : fins de contrat corrigees a la main (regle : voir contrats_effectifs)
+    return appliquer_contrats(_df) if "appliquer_contrats" in globals() else _df
 
 
 # ----------------------------------------------------------------- exports
@@ -1314,8 +1339,8 @@ def fiche_contexte_positionnement(ctx) -> None:
         return f"{v}{'th' if 10 <= v % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(v % 10, 'th')}"
 
     feu = FEUX_DEFENSE.get(ctx["defense"], "")
-    fleche, sens = {"haut": ("⬆️", "la tire vers le haut"), "bas": ("⬇️", "la tire vers le bas")}.get(
-        ctx["sens"], ("➡️", "neutre"))
+    fleche, sens = {"haut": (":material/arrow_upward:", "la tire vers le haut"), "bas": (":material/arrow_downward:", "la tire vers le bas")}.get(
+        ctx["sens"], (":material/arrow_forward:", "neutre"))
     plus = [f"{tr(lib)} ({ctx[c]:.0f})" for c, lib in _LIB_CTX if pd.notna(ctx[c]) and ctx[c] >= 60]
     moins = [f"{tr(lib)} ({ctx[c]:.0f})" for c, lib in _LIB_CTX if pd.notna(ctx[c]) and ctx[c] <= 40]
     with st.container(border=True):
@@ -1326,15 +1351,15 @@ def fiche_contexte_positionnement(ctx) -> None:
         st.markdown(f"{fleche} **{tr('Effet du collectif sur la note de positionnement défensif')} : "
                     f"{tr(sens)} ({int(round(ctx['effet'])):+d})**")
         if plus:
-            st.markdown("➕ " + " · ".join(plus))
+            st.markdown(":material/add: " + " · ".join(plus))
         if moins:
-            st.markdown("➖ " + " · ".join(moins))
-        st.markdown("💬 *" + str(ctx["phrase_en"] if en else ctx["phrase_fr"]) + "*")
+            st.markdown(":material/remove: " + " · ".join(moins))
+        st.markdown(":material/format_quote: *" + str(ctx["phrase_en"] if en else ctx["phrase_fr"]) + "*")
         if bool(ctx["peu_donnees"]):
-            st.warning("Peu de données : moins de 10 matchs, à lire avec prudence.", icon="⚠️")
+            st.warning("Peu de données : moins de 10 matchs, à lire avec prudence.", icon=":material/warning:")
         st.caption("Feu : ce que l'équipe concède par match, comparé à son championnat (1re = concède le moins). "
                    "Flèche : note moyenne des coéquipiers comparée à 50, réduite quand il y a peu de matchs. "
-                   "➕ ➖ : centile moyen des CB, FB et SIX du club (100 = bon pour la note).")
+                   ":material/add: :material/remove: : centile moyen des CB, FB et SIX du club (100 = bon pour la note).")
 
 
 def detail_pilier(cle: tuple, arch, choix, ctx=None) -> None:
@@ -1475,7 +1500,7 @@ archetype = st.sidebar.selectbox(
     key="archetype_sel").split(" — ")[0]
 if VOISINS_DISPO and not MONITORING:
     st.sidebar.toggle(
-        "➕ Additionner les postes voisins", key="voisins",
+        ":material/add: Additionner les postes voisins", key="voisins",
         help="Ajoute les joueurs qui n'atteignent 400 minutes à aucun poste mais les atteignent en "
              "additionnant deux postes voisins : ailier gauche + droit, latéral gauche + droit, "
              "meneur + avant-centre. Leur fiche est classée parmi les autres sans en déplacer aucune. "
@@ -1569,7 +1594,7 @@ def _poids_origine() -> None:
     st.session_state["poids_niveau"] = round(POIDS_DEFAUT[1] * 100)
 
 
-with st.sidebar.expander("⚖️ Poids de l'âge et du niveau" + (" · modifiés" if POIDS_MODIFIES else ""),
+with st.sidebar.expander(":material/tune: Poids de l'âge et du niveau" + (" · modifiés" if POIDS_MODIFIES else ""),
                          expanded=POIDS_MODIFIES):
     # Valeurs posees dans la session avant la creation des curseurs (et non en
     # valeur par defaut du widget) : le bouton de retour les modifie par la session.
@@ -1799,8 +1824,8 @@ def cmp_dialogue(cle, nom, preset: dict | None = None, differe: bool = False) ->
         dialogue_comparer()
 
 
-def bouton_comparer(pid, sid, iid, pos, arch, nom, key: str, libelle: str = "⚖️", differe: bool = False) -> None:
-    if st.button(libelle, key=f"cmp_{key}", type="tertiary" if libelle == "⚖️" else "secondary",
+def bouton_comparer(pid, sid, iid, pos, arch, nom, key: str, libelle: str = ":material/compare_arrows:", differe: bool = False) -> None:
+    if st.button(libelle, key=f"cmp_{key}", type="tertiary" if libelle == ":material/compare_arrows:" else "secondary",
                  help="Comparer ce joueur à d'autres (jusqu'à 5) : joueurs de Charleroi au même poste, "
                       "recherche par nom ou listes du poste"):
         cmp_dialogue((int(pid), int(sid), int(iid), str(pos), str(arch)), nom, differe=differe)
@@ -1850,7 +1875,7 @@ def _cmp_charleroi(arch: str, poids: tuple = POIDS_DEFAUT) -> pd.DataFrame:
         ORDER BY minutes DESC""", (arch,))
 
 
-@st.dialog("⚖️ Comparer", width="large")
+@st.dialog("Comparer", width="large")
 def dialogue_comparer() -> None:
     """Choisir avec qui comparer le joueur : jusqu'a CMP_MAX joueurs en tout."""
     cle, nom = st.session_state["cmp_principal"]
@@ -1862,7 +1887,7 @@ def dialogue_comparer() -> None:
         a.caption(f"✓ **{nm}** · {lib}")
         b.button("✕", key=f"cmpd_ret_{k}", type="tertiary", help="Retirer de la comparaison",
                  on_click=_cmp_basculer, args=(c, nm, lib))
-    o1, o2, o3 = st.tabs([tr("🏠 Charleroi · même poste"), tr("🔎 Recherche par nom"), tr("📋 Listes du poste")])
+    o1, o2, o3 = st.tabs([tr(":material/home: Charleroi · même poste"), tr(":material/search: Recherche par nom"), tr(":material/checklist: Listes du poste")])
     with o1:
         rc = _cmp_charleroi(arch, cle_donnees())
         if rc.empty:
@@ -1901,7 +1926,7 @@ def dialogue_comparer() -> None:
                 if len(df) > 40:
                     st.caption(f"…et {len(df) - 40} autres : filtre par nom.")
     n = len(choix)
-    if st.button(f"⚖️ Comparer ({n + 1} joueurs)", key="cmpd_go", type="primary", disabled=n == 0,
+    if st.button(f":material/compare_arrows: Comparer ({n + 1} joueurs)", key="cmpd_go", type="primary", disabled=n == 0,
                  width="stretch"):
         panier = [(tuple(cle), nom)] + [(c, nm) for c, nm, _ in choix.values()]
         st.session_state["cmp_panier"] = panier
@@ -1972,7 +1997,7 @@ if recherche and len(recherche.strip()) >= 2 and MONITORING and MON is not None:
                        "Un clic bascule le classement sur le poste où il figure.")
             for _r in _trouves_m.head(20).itertuples():
                 _ici = _r.archetype == archetype
-                if st.button(f"{'📍 ' if _ici else ''}{_r.nom} · **{_r.archetype}** — {_r.club} · "
+                if st.button(f"{':material/location_on: ' if _ici else ''}{_r.nom} · **{_r.archetype}** — {_r.club} · "
                              f"{_r.n_matchs} match{'s' if _r.n_matchs > 1 else ''}",
                              key=f"gom_{_r.playerId}_{_r.squadId}_{_r.archetype}", width="stretch",
                              help=f"{_r.competition} · {_r.position} · score période {_r.score}"):
@@ -1990,7 +2015,7 @@ elif recherche and len(recherche.strip()) >= 2:
             st.caption(f"**{len(_trouves)} résultat(s)** · {_joueurs} joueur(s) · "
                        f"postes : {', '.join(_postes)}")
             if len(_postes) > 1:
-                st.caption("⚠️ Ce nom sort sur plusieurs postes : choisis la ligne qui t'intéresse.")
+                st.caption(":material/warning: Ce nom sort sur plusieurs postes : choisis la ligne qui t'intéresse.")
             for _r in _trouves.head(20).itertuples():
                 _ici = _r.archetype == archetype
                 _sc = f"{_r.score:.0f}" if pd.notna(_r.score) else "—"
@@ -2000,7 +2025,7 @@ elif recherche and len(recherche.strip()) >= 2:
                                     key=f"go_{_r.playerId}_{_r.squadId}_{_r.iterationId}_{_r.archetype}",
                                     differe=True)
                 if _cb.button(
-                        f"{'📍 ' if _ici else ''}{_r.nom} · **{_r.archetype}** — {_r.club} "
+                        f"{':material/location_on: ' if _ici else ''}{_r.nom} · **{_r.archetype}** — {_r.club} "
                         f"({_r.saison}) · {_sc}",
                         key=f"go_{_r.playerId}_{_r.squadId}_{_r.iterationId}_{_r.archetype}",
                         width="stretch",
@@ -2020,7 +2045,7 @@ elif recherche and len(recherche.strip()) >= 2:
 
 if _panier_cmp := st.session_state.get("cmp_panier"):
     with st.sidebar.container(border=True):
-        st.markdown("**⚖️ Comparaison**")
+        st.markdown("**:material/compare_arrows: Comparaison**")
         for _i, (_c, _n) in enumerate(_panier_cmp):
             _ca, _cr = st.columns([6, 1], gap="small", vertical_alignment="center")
             _ca.caption(f"{_i + 1} · **{_n}** · {_c[4]}")
@@ -2034,7 +2059,7 @@ if _panier_cmp := st.session_state.get("cmp_panier"):
                 cmp_ouvrir(_panier_cmp)
                 st.rerun()
         else:
-            st.caption("Ajoute un 2e joueur : bouton ⚖️ d'une fiche ou d'un résultat de recherche.")
+            st.caption("Ajoute un 2e joueur : bouton :material/compare_arrows: d'une fiche ou d'un résultat de recherche.")
 
 # 04/12/2026 (Alex) : championnats exclusivement composes d'equipes de jeunes (releves dans la base le 04/12/2026).
 # MLS Next Pro, Regionalliga, PostNord-ligaen n'y sont pas : equipes reserves melangees a des equipes seniors.
@@ -2120,6 +2145,11 @@ def con_listes():
     # Reglages communs de l'app (10/12/2026) : liste des championnats non apprecies (JSON).
     c.execute("""CREATE TABLE IF NOT EXISTS parametres_app (
         cle VARCHAR, valeur VARCHAR, modifie_le TIMESTAMP, modifie_par VARCHAR)""")
+    # 13/12/2026 : fins de contrat corrigees a la main (contrat_impect_ref = date Impect au moment
+    # de la correction ; regle d'Alex : Impect ne reprend la main que s'il change de date).
+    c.execute("""CREATE TABLE IF NOT EXISTS contrats_manuels (
+        playerId BIGINT, contrat_manuel DATE, contrat_impect_ref DATE, modifie_le TIMESTAMP,
+        modifie_par VARCHAR)""")
     c.execute("""CREATE TABLE IF NOT EXISTS tri_feux (
         playerId BIGINT, critere VARCHAR, feu VARCHAR, modifie_le TIMESTAMP, modifie_par VARCHAR)""")
     return c
@@ -2195,14 +2225,14 @@ def ligues_non_appreciees_enregistrer(liste: list[str]) -> None:
 def _aide_non_appr() -> str:
     """Aide au survol : la liste en cours, championnat par championnat."""
     lna = ligues_non_appreciees()
-    return (tr("Championnats retirés (liste modifiable avec « ✏️ Modifier la liste » sous la case) :")
+    return (tr("Championnats retirés (liste modifiable avec « Modifier la liste » sous la case) :")
             + "\n\n" + ("\n".join(f"- {c_}" for c_ in sorted(lna)) if lna else tr("(liste vide)")))
 
 
 with _zone_non_appr:
     exclure_non_appr = st.checkbox("Exclure les championnats non appréciés", value=False,
                                    help=_aide_non_appr())
-with _zone_non_appr.popover("✏️ Modifier la liste", width="stretch"):
+with _zone_non_appr.popover("Modifier la liste", icon=":material/edit:", width="stretch"):
     _lna = ligues_non_appreciees()
     _lna_choix = st.multiselect("Championnats non appréciés", sorted(set(comp_df["competition"].dropna()) | set(_lna)),
                                 default=sorted(_lna), key="lna_choix",
@@ -2321,48 +2351,14 @@ def supprimer_liste(liste: str, par: str) -> None:
 
 st.sidebar.markdown("**Listes**")
 if not LISTES_URL and "/mount/src" in str(_ICI):
-    st.sidebar.warning("⚠️ Listes **non durables** : elles seront effacées à la prochaine "
+    st.sidebar.warning(":material/warning: Listes **non durables** : elles seront effacées à la prochaine "
                        "publication ou au prochain redémarrage. Ajoute la section "
                        "`[listes]` dans Settings → Secrets.")
 if _message := st.session_state.pop("_message_listes", None):
     st.toast(_message)
-NOUVELLE_LISTE = "+ nouvelle liste…"
-_noms = listes_noms()
-_options = _noms + [NOUVELLE_LISTE]
-# Un widget deja affiche ne peut plus etre modifie : apres un renommage ou une
-# suppression, la liste a selectionner est appliquee au rerun suivant, avant
-# de recreer le selecteur.
-if "_liste_suivante" in st.session_state:
-    st.session_state["shortlist_active"] = st.session_state.pop("_liste_suivante")
-# Liste renommee ou supprimee entre-temps, par ce compte ou un autre : on
-# retombe sur la premiere liste au lieu de planter.
-if st.session_state.get("shortlist_active") not in _options:
-    st.session_state.pop("shortlist_active", None)
-shortlist = st.sidebar.selectbox("Shortlist active", _options, key="shortlist_active")
-if shortlist == NOUVELLE_LISTE:
-    shortlist = st.sidebar.text_input("Nom de la nouvelle liste", value="Shortlist") or "Shortlist"
-else:
-    with st.sidebar.expander("Gérer la liste"):
-        st.caption("Les changements s'appliquent à **tous les comptes**.")
-        nouveau_nom = st.text_input("Nouveau nom", value=shortlist, key=f"nouveau_nom_{shortlist}")
-        if st.button("Renommer", key=f"renommer_{shortlist}", width="stretch"):
-            erreur = renommer_liste(shortlist, nouveau_nom)
-            if erreur:
-                st.error(erreur)
-            elif nouveau_nom.strip() != shortlist:
-                st.session_state["_liste_suivante"] = nouveau_nom.strip()
-                st.session_state["_message_listes"] = (f"« {shortlist} » renommée en "
-                                                       f"« {nouveau_nom.strip()} »")
-                st.rerun()
-        _n = len(contenu(shortlist))
-        confirme = st.checkbox(f"Oui, supprimer « {shortlist} » ({_n} joueur{'s' if _n > 1 else ''}) "
-                               "pour tous les comptes", key=f"confirmer_{shortlist}")
-        if st.button("Supprimer définitivement", key=f"supprimer_{shortlist}",
-                     disabled=not confirme, width="stretch"):
-            supprimer_liste(shortlist, st.session_state["connecte"])
-            st.session_state["_liste_suivante"] = ""          # -> premiere liste restante
-            st.session_state["_message_listes"] = f"« {shortlist} » supprimée pour tous les comptes"
-            st.rerun()
+# 13/12/2026 (Alex) : anciennes shortlists retirees de l'interface (selecteur, creation,
+# renommage, suppression) -- seules restent les listes par poste de « Tri & listes ».
+# Les donnees de la table `listes` sont conservees.
 masquer_exclus = st.sidebar.checkbox("Masquer les joueurs exclus", value=True)
 
 st.sidebar.markdown("**Profil**")
@@ -2384,6 +2380,207 @@ else:
              "reposent sur un échantillon réduit : ils sont affichés, avec une alerte sur la fiche "
              "et un ⚠ dans le classement." if MINUTES_PROFILS < MINUTES_FIABLES else None)
 pieds = st.sidebar.multiselect("Pied fort", ["droit", "gauche", "les deux"])
+
+# ============================================================ identite et contrats
+# 13/12/2026 (Alex) : drapeaux des nationalites et blason du club (Impect, via
+# collecte_identite.py -> dim_joueur.nationalites / dim_club.blason). Base sans ces
+# colonnes (avant le premier cycle qui les construit) : rien ne s'affiche, rien ne casse.
+@st.cache_data(show_spinner=False)
+def _identite() -> tuple[dict, dict]:
+    nat, bla = {}, {}
+    for con in (connexion,) + ((connexion_jeunes,) if JEUNES_DB is not None else ()):
+        try:
+            for pid, codes, noms in con().execute(
+                    "SELECT playerId, nationalites, pays_noms FROM dim_joueur WHERE nationalites IS NOT NULL").fetchall():
+                nat.setdefault(int(pid), (codes, noms or ""))
+            for sid, url in con().execute("SELECT squadId, blason FROM dim_club WHERE blason IS NOT NULL").fetchall():
+                bla.setdefault(int(sid), url)
+        except Exception:                   # colonnes absentes (base d'avant le 13/12/2026)
+            pass
+    return nat, bla
+
+
+def html_drapeaux(pid, grand: bool = False) -> str:
+    """Drapeaux (SVG flagcdn) des nationalites Impect du joueur, nom du pays au survol."""
+    try:
+        codes, noms = _identite()[0].get(int(pid), ("", ""))
+    except (TypeError, ValueError):
+        return ""
+    if not codes:
+        return ""
+    noms = (noms or "").split("|")
+    imgs = "".join(f'<img class="rcsc-drapeau" src="https://flagcdn.com/{c}.svg" alt="{c}" '
+                   f'title="{tr(noms[i]) if i < len(noms) else c}">'
+                   for i, c in enumerate(codes.split("|")) if c)
+    return f'<span class="rcsc-drapeaux{" grand" if grand else ""}">{imgs}</span>'
+
+
+def url_blason(sid) -> str | None:
+    try:
+        return _identite()[1].get(int(sid))
+    except (TypeError, ValueError):
+        return None
+
+
+def html_blason(sid) -> str:
+    u = url_blason(sid)
+    return f'<img class="rcsc-blason" src="{u}" alt="">' if u else ""
+
+
+def ligne_lieu(j, texte: str, grand: bool = False) -> None:
+    """Ligne de contexte sous le nom : blason du club, puis le texte (meme gris que les legendes)."""
+    st.markdown(f'<div class="rcsc-lieu{" grand" if grand else ""}">{html_blason(j.squadId)}'
+                f'<span>{html.escape(texte)}</span></div>', unsafe_allow_html=True)
+
+
+# Fins de contrat corrigees a la main (13/12/2026, Alex). L'API Impect ne renvoie plus les
+# contrats depuis le 18/11 (403) et ses dates sont parfois fausses (vu sur Transfermarkt).
+# REGLE : on garde, avec la date manuelle, la date qu'Impect donnait au moment de la
+# correction (contrat_impect_ref). Tant qu'Impect renvoie cette meme date, la date manuelle
+# l'emporte ; s'il renvoie une autre date (contrat reellement mis a jour chez Impect),
+# Impect reprend la main. Partage entre tous les comptes (base des listes).
+@st.cache_data(ttl=60, show_spinner=False)
+def _contrats_manuels() -> pd.DataFrame:
+    try:
+        r = sql_listes("SELECT playerId, contrat_manuel, contrat_impect_ref, modifie_le, modifie_par "
+                       "FROM contrats_manuels")
+    except Exception:
+        r = []
+    return pd.DataFrame(r, columns=["playerId", "contrat_manuel", "contrat_impect_ref", "modifie_le", "modifie_par"])
+
+
+def _date_ou_none(v):
+    t = pd.to_datetime(v, errors="coerce")
+    return None if pd.isna(t) else t.date()
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _contrat_impect(pids: tuple) -> dict:
+    """Date de fin de contrat Impect (celle de la base) des joueurs cites."""
+    out = {}
+    if not pids:
+        return out
+    liste = ",".join(str(int(p)) for p in pids)
+    for con in (connexion,) + ((connexion_jeunes,) if JEUNES_DB is not None else ()):
+        try:
+            for pid, fin in con().execute(
+                    f"SELECT playerId, contrat_fin FROM dim_joueur WHERE playerId IN ({liste})").fetchall():
+                out.setdefault(int(pid), _date_ou_none(fin))
+        except Exception:
+            pass
+    return out
+
+
+def contrats_effectifs() -> dict:
+    """{playerId: date manuelle} pour les corrections qui tiennent encore (regle ci-dessus)."""
+    m = _contrats_manuels()
+    if m.empty:
+        return {}
+    imp = _contrat_impect(tuple(sorted(int(p) for p in m["playerId"])))
+    eff = {}
+    for r in m.itertuples():
+        pid = int(r.playerId)
+        if pid in imp and imp[pid] != _date_ou_none(r.contrat_impect_ref):
+            continue                         # Impect a change de date : il reprend la main
+        d = _date_ou_none(r.contrat_manuel)
+        if d is not None:
+            eff[pid] = d
+    return eff
+
+
+def contrat_manuel_info(pid) -> dict | None:
+    """Correction en vigueur pour ce joueur : date manuelle, date Impect, auteur, date de saisie."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return None
+    if pid not in contrats_effectifs():
+        return None
+    r = _contrats_manuels().set_index("playerId").loc[pid]
+    if isinstance(r, pd.DataFrame):
+        r = r.iloc[-1]
+    return {"manuel": _date_ou_none(r.contrat_manuel), "impect": _date_ou_none(r.contrat_impect_ref),
+            "par": r.modifie_par, "le": pd.to_datetime(r.modifie_le, errors="coerce")}
+
+
+def appliquer_contrats(df: pd.DataFrame) -> pd.DataFrame:
+    """Remplace contrat_fin (et contrat_annees) par la date manuelle quand elle tient."""
+    if not isinstance(df, pd.DataFrame) or df.empty or "contrat_fin" not in df or "playerId" not in df:
+        return df
+    eff = contrats_effectifs()
+    if not eff:
+        return df
+    pids = pd.to_numeric(df["playerId"], errors="coerce")
+    masque = pids.isin(list(eff))
+    if not masque.any():
+        return df
+    df = df.copy()
+    nouv = pids[masque].astype("int64").map(eff)
+    if pd.api.types.is_datetime64_any_dtype(df["contrat_fin"]):
+        nouv = pd.to_datetime(nouv)
+    else:
+        df["contrat_fin"] = df["contrat_fin"].astype(object)
+    df.loc[masque, "contrat_fin"] = nouv
+    if "contrat_annees" in df:
+        jours = (pd.to_datetime(df.loc[masque, "contrat_fin"]) - pd.Timestamp.today().normalize()).dt.days
+        df.loc[masque, "contrat_annees"] = (jours.clip(lower=0) / 365.25).round(1)
+    return df
+
+
+def sql_contrat(colonne: str = "contrat_fin") -> str:
+    """Expression SQL de la fin de contrat effective (corrections manuelles comprises), pour les filtres.
+    La table de valeurs n'a pas de colonne playerId : `playerId` designe la table de la requete."""
+    eff = contrats_effectifs()
+    if not eff:
+        return colonne
+    valeurs = ",".join(f"({int(p)},DATE '{d.isoformat()}')" for p, d in eff.items())
+    return (f"coalesce((SELECT cm_d FROM (VALUES {valeurs}) cm(cm_p, cm_d) WHERE cm_p = playerId), {colonne})")
+
+
+def contrat_enregistrer(pid, date_manuelle, date_impect) -> None:
+    sql_listes("DELETE FROM contrats_manuels WHERE playerId=?", [int(pid)])
+    if date_manuelle is not None:
+        sql_listes("INSERT INTO contrats_manuels (playerId, contrat_manuel, contrat_impect_ref, modifie_le, "
+                   "modifie_par) VALUES (?,?,?,now(),?)",
+                   [int(pid), date_manuelle, date_impect, st.session_state.get("connecte", "?")])
+    _contrats_manuels.clear()
+
+
+def bouton_contrat(j, key: str) -> None:
+    """Petit bouton crayon : corriger la fin de contrat du joueur (ou revenir a la date Impect)."""
+    info = contrat_manuel_info(j.playerId)
+    imp = _contrat_impect((int(j.playerId),)).get(int(j.playerId))
+    with st.popover("", icon=":material/edit_calendar:", type="tertiary",
+                    help="Corriger la fin de contrat (date vue sur Transfermarkt, par exemple)"):
+        st.markdown("**Fin de contrat**")
+        st.caption(f"Impect : {imp:%d/%m/%Y}" if imp else "Impect : non renseignée")
+        if info:
+            st.caption(f"Corrigée à la main : {info['manuel']:%d/%m/%Y}"
+                       + (f" · {info['par']}" if info.get("par") else "")
+                       + (f", le {info['le']:%d/%m/%Y}" if pd.notna(info.get("le")) else ""))
+        _auj = pd.Timestamp.today().date()
+        val = (info or {}).get("manuel") or imp or _auj.replace(month=6, day=30)
+        d = st.date_input("Nouvelle date", value=val, format="DD/MM/YYYY", key=f"ct_date_{key}",
+                          min_value=_auj.replace(year=_auj.year - 3), max_value=_auj.replace(year=_auj.year + 10))
+        st.caption("La date corrigée tient tant qu'Impect renvoie sa date actuelle. Si Impect change "
+                   "de date, c'est la sienne qui reprend la main.")
+        c1, c2 = st.columns(2)
+        if c1.button("Enregistrer", key=f"ct_ok_{key}", type="primary", width="stretch"):
+            try:
+                contrat_enregistrer(j.playerId, d, imp)
+                st.toast(f"Contrat de {j.nom} : {d:%d/%m/%Y}", icon=":material/check:")
+                st.rerun()
+            except Exception as e:  # noqa: BLE001
+                st.error(f"Enregistrement impossible : {type(e).__name__}")
+        if info and c2.button("Revenir à Impect", key=f"ct_rz_{key}", width="stretch"):
+            try:
+                contrat_enregistrer(j.playerId, None, None)
+                st.toast(f"Contrat de {j.nom} : date Impect", icon=":material/undo:")
+                st.rerun()
+            except Exception as e:  # noqa: BLE001
+                st.error(f"Enregistrement impossible : {type(e).__name__}")
+
+
 # Fin de contrat : un calendrier, on choisit la plage de dates dans laquelle le
 # contrat du joueur se termine (ex. du 01/06/2027 au 30/06/2028). Tant que les deux
 # dates ne sont pas choisies, le filtre est inactif. Un joueur sans date de fin
@@ -2593,15 +2790,15 @@ if pieds:
 if len(contrat_plage) == 2:
     _d1, _d2 = sorted(contrat_plage)
     if MONITORING:
-        where.append("(playerId IN (SELECT playerId FROM dim_joueur WHERE contrat_fin BETWEEN ? AND ?)"
-                     + (" OR playerId NOT IN (SELECT playerId FROM dim_joueur WHERE contrat_fin IS NOT NULL))"
+        where.append(f"(playerId IN (SELECT playerId FROM dim_joueur WHERE {sql_contrat()} BETWEEN ? AND ?)"
+                     + (f" OR playerId NOT IN (SELECT playerId FROM dim_joueur WHERE {sql_contrat()} IS NOT NULL))"
                         if avec_sans_date else ")"))
     else:
-        where.append("(contrat_fin BETWEEN ? AND ?" + (" OR contrat_fin IS NULL)" if avec_sans_date else ")"))
+        where.append(f"({sql_contrat()} BETWEEN ? AND ?" + (f" OR {sql_contrat()} IS NULL)" if avec_sans_date else ")"))
     params += [_d1, _d2]
 if sans_contrat_depasse:
-    where.append("playerId NOT IN (SELECT playerId FROM dim_joueur WHERE contrat_fin < current_date)"
-                 if MONITORING else "(contrat_fin IS NULL OR contrat_fin >= current_date)")
+    where.append(f"playerId NOT IN (SELECT playerId FROM dim_joueur WHERE {sql_contrat()} < current_date)"
+                 if MONITORING else f"({sql_contrat()} IS NULL OR {sql_contrat()} >= current_date)")
 if PRESSION_FILTRES.get(filtre_pression):
     where.append(PRESSION_FILTRES[filtre_pression])
 if PIVOT_FIABILITE.get(fiab_pivot):
@@ -2821,7 +3018,7 @@ def verdict_forme(d, blocs: pd.DataFrame) -> tuple[str, str]:
     p, c = d.progression_percentile, d.progression_credible
     nette = _vrai(d.progression_significative)
     if nette:
-        titre = ":green[**📈 En nette hausse**]" if c > 0 else ":red[**📉 En nette baisse**]"
+        titre = ":green[**:material/trending_up: En nette hausse**]" if c > 0 else ":red[**:material/trending_down: En nette baisse**]"
     elif p >= 80 and c > 0:
         titre = ":green[**↗ Plutôt en hausse**]"
     elif p <= 20 and c < 0:
@@ -2930,9 +3127,9 @@ def verdict_adversaire(d, paliers: pd.DataFrame) -> tuple[str, str]:
                 "championnat **et** contre les autres adversaires.")
     h, q, e = haut.iloc[0], d.adv_ecart_haut_percentile, d.adv_ecart_haut
     if q >= 75 and e > 0:
-        titre = ":green[**⬆ Élève son niveau contre les gros**]"
+        titre = ":green[**:material/arrow_upward: Élève son niveau contre les gros**]"
     elif q <= 25 and e < 0:
-        titre = ":orange[**⬇ Moins bon contre les gros**]"
+        titre = ":orange[**:material/arrow_downward: Moins bon contre les gros**]"
     else:
         titre = ":gray[**= Même niveau quel que soit l'adversaire**]"
     p = paliers.set_index("palier")
@@ -3014,7 +3211,7 @@ def _texte_autre_contexte(tous: pd.DataFrame, d, saison_fiche: str) -> str:
     liste = ", ".join(f"{r.saison} à {r.club} ({r.competition})" for r in autres.itertuples())
     reperes = ", ".join(f"{r.ajust_traduction:+.1f} en {r.saison} à {r.club}" for r in autres.itertuples())
     return (f"  \n**En orange : {liste}**, au même poste mais dans un autre club et/ou un autre "
-            "championnat. ⚠️ Le niveau y est corrigé de la difficulté de chaque match, **pas de la "
+            "championnat. :material/warning: Le niveau y est corrigé de la difficulté de chaque match, **pas de la "
             "force du championnat** : un même chiffre ne vaut pas la même chose dans deux ligues de "
             "force différente. Repère, la traduction au niveau JPL de sa qualité actuelle (force du "
             f"club et du championnat) : {d.ajust_traduction:+.1f} en {saison_fiche} ici, {reperes}. Les courbes ne "
@@ -3022,7 +3219,7 @@ def _texte_autre_contexte(tous: pd.DataFrame, d, saison_fiche: str) -> str:
 
 
 def section_forme(cle: tuple, d, piliers: pd.DataFrame, saison_fiche: str, competition: str) -> None:
-    st.markdown("##### 📈 Évolution sur la saison")
+    st.markdown("##### :material/show_chart: Évolution sur la saison")
     blocs = lignes_joueur("fait_forme", cle, "bloc")
     titre, phrase = verdict_forme(d, blocs)
     st.markdown(f"{titre}  \n{phrase}")
@@ -3064,7 +3261,7 @@ def section_forme(cle: tuple, d, piliers: pd.DataFrame, saison_fiche: str, compe
 
 
 def section_adversaire(cle: tuple, d, saison_fiche: str) -> None:
-    st.markdown("##### 🆚 Selon le niveau de l'adversaire")
+    st.markdown("##### :material/equalizer: Selon le niveau de l'adversaire")
     paliers = lignes_joueur("fait_adversaire", cle, "ordre")
     titre, phrase = verdict_adversaire(d, paliers)
     st.markdown(f"{titre}  \n{phrase}")
@@ -3107,7 +3304,7 @@ def section_profils(cle: tuple, minutes=None) -> None:
             WHERE p.playerId=? AND p.squadId=? AND p.iterationId=? AND p.position=? AND p.archetype=?""", cle)
     except duckdb.Error:
         return   # base construite avant les profils
-    st.markdown("#### 🧩 Profils RCSC")
+    st.markdown("#### :material/extension: Profils RCSC")
     if prof.empty:
         st.caption(f"Profils calculés à partir de {MINUTES_PROFILS} minutes jouées à ce poste.")
         return
@@ -3127,7 +3324,7 @@ def section_profils(cle: tuple, minutes=None) -> None:
 
     notes = []
     if echantillon_reduit(minutes):
-        notes.append(f"⚠️ **Moins de {MINUTES_FIABLES} minutes** : ses correspondances sont situées par "
+        notes.append(f":material/warning: **Moins de {MINUTES_FIABLES} minutes** : ses correspondances sont situées par "
                      f"rapport aux joueurs à {MINUTES_FIABLES} minutes et plus, dont il ne fait pas partie. "
                      "Elles lisent des percentiles de piliers calculés sur moins de dix matchs pleins : "
                      "un écart de quelques points entre deux profils ne les départage pas.")
@@ -3232,7 +3429,7 @@ def section_pivot(j) -> None:
                     (int(j.playerId), int(j.iterationId)))
     except duckdb.Error:
         return
-    st.markdown("#### 🎯 Pivot aérien · bêta")
+    st.markdown("#### :material/my_location: Pivot aérien · bêta")
     if d.empty:
         st.caption("Aucun ballon aérien disputé dans la zone cette saison (ballons joués vers l'avant entre "
                    "le milieu de notre moitié et la surface adverse).")
@@ -3340,7 +3537,7 @@ def section_cpa(j) -> None:
     presents = [p for p in CPA_PILIERS if pd.notna(d.get(f"cpa_{p[0]}_n")) and d.get(f"cpa_{p[0]}_n") > 0]
     if not presents:
         return
-    st.markdown("#### 🚩 Coups de pied arrêtés · bêta")
+    st.markdown("#### :material/flag: Coups de pied arrêtés · bêta")
     st.caption("Toute la carrière disponible (saisons récentes plus lourdes : ×0,7 par saison d'écart), toutes "
                "ligues confondues. Score masqué quand la fiabilité du pilier est faible. Lecture à part, elle "
                "n'entre pas dans le score.")
@@ -3499,14 +3696,14 @@ def section_pression(j) -> None:
     except duckdb.Error:
         return
     if pz.empty:
-        st.markdown("#### 🫸 Sous pression")
+        st.markdown("#### :material/compress: Sous pression")
         st.caption("Pas de mesure à ce poste : le jeu sous pression est affiché à partir de 80 passes "
                    "jouées à ce poste, et sa partie progression à partir de 400 minutes et de 20 passes "
                    "sous forte pression. Certains championnats ne sont pas couverts par l'étude.")
         return
     d = pz.iloc[0]
 
-    st.markdown("#### 🫸 Sous pression")
+    st.markdown("#### :material/compress: Sous pression")
     # Echantillon reduit : une mesure dont la fidelite, mesuree entre 400 et 900
     # minutes, est quasi nulle n'est pas affichee. C'est le cas du volume de
     # passes progressives par 90 (-0,09) : aucun signal, et un percentile en
@@ -3554,7 +3751,7 @@ def section_pression(j) -> None:
 
     notes = []
     if reduit:
-        notes.append(f"⚠️ **Moins de {MINUTES_FIABLES} minutes** : ces mesures reposent sur peu de passes, "
+        notes.append(f":material/warning: **Moins de {MINUTES_FIABLES} minutes** : ces mesures reposent sur peu de passes, "
                      "à lire comme une tendance et non comme un trait établi du joueur. Ses percentiles "
                      "le situent parmi les joueurs de l'échantillon de référence, dont il ne fait pas partie."
                      + (f" Non affiché sur cet échantillon : {', '.join(masquees)} (fidélité mesurée "
@@ -3758,7 +3955,7 @@ def section_heatmap(j) -> None:
     # La saison est dans le titre : dans une fiche ouverte depuis le Monitoring,
     # cette carte suit celle de la periode, et la fiche de saison affichee peut
     # etre celle d'une autre saison ou d'un autre club que la periode monitoree.
-    st.markdown(f"#### 🗺️ Zones d'action · saison {j.saison}")
+    st.markdown(f"#### :material/map: Zones d'action · saison {j.saison}")
     h = heatmap_joueur(int(j.playerId), int(j.squadId), int(j.iterationId), j.position)
     if h is None:
         st.caption("Pas de carte pour cette fiche : championnat hors de la collecte d'événements "
@@ -3775,7 +3972,7 @@ def section_heatmap_periode(m) -> None:
     if not HEATMAP_MATCHS:
         return
     debut, fin = bornes_periode()
-    st.markdown(f"##### 🗺️ Zones d'action · {periode} derniers jours, du {debut:%d/%m} au {fin:%d/%m/%Y}")
+    st.markdown(f"##### :material/map: Zones d'action · {periode} derniers jours, du {debut:%d/%m} au {fin:%d/%m/%Y}")
     h = heatmap_periode(int(m.playerId), int(m.squadId), int(m.iterationId), m.position,
                         debut.to_pydatetime(), fin.to_pydatetime())
     if h is None:
@@ -3784,7 +3981,7 @@ def section_heatmap_periode(m) -> None:
         return
     alertes = []
     if pd.notna(m.minutes) and m.minutes < HEATMAP_MINUTES_PRUDENCE:
-        alertes.append(f"⚠️ **{m.minutes:.0f} minutes sur la période, moins de {HEATMAP_MINUTES_PRUDENCE}** : "
+        alertes.append(f":material/warning: **{m.minutes:.0f} minutes sur la période, moins de {HEATMAP_MINUTES_PRUDENCE}** : "
                        "carte à prendre avec précaution. Sur si peu de temps de jeu elle reflète surtout le "
                        "déroulement de quelques matchs (adversaire, score, consigne du jour), pas la zone "
                        "d'activité habituelle du joueur.")
@@ -3818,7 +4015,7 @@ def _bloc_heatmap(h: dict, cle: str, alertes: list[str] | None = None, libelle: 
         st.info("**Championnat en cours de téléchargement.** Seules ses passes et ses réceptions sont "
                 "disponibles pour l'instant : la carte ci-dessous ne montre qu'elles, quel que soit le "
                 "bouton. Tirs, conduites de balle, coups de pied arrêtés et interventions défensives "
-                "arriveront d'un bloc quand tous les matchs du championnat seront récupérés.", icon="⏳")
+                "arriveront d'un bloc quand tous les matchs du championnat seront récupérés.", icon=":material/hourglass_empty:")
         couches = ("off",)
     else:
         couches = HEATMAP_MODES[mode] + (("cpa",) if arretes and mode != "Défensives" else ())
@@ -3843,7 +4040,7 @@ def _bloc_heatmap(h: dict, cle: str, alertes: list[str] | None = None, libelle: 
                      column_config={t: pct for t in zones.columns if t != "Couloir"})
     notes = list(alertes or [])
     if n < 300:
-        notes.append(f"⚠️ **{n} actions seulement** : la carte donne une tendance, pas une zone d'activité "
+        notes.append(f":material/warning: **{n} actions seulement** : la carte donne une tendance, pas une zone d'activité "
                      "établie. Elle est d'autant plus lissée que le joueur a peu d'actions.")
     if partiel:
         notes.append("Affiché : **passes** (à leur point de départ) et **réceptions**.")
@@ -4096,7 +4293,7 @@ def _resume_similaire(c, arch: str, cle_fiche: tuple) -> None:
             tri_classer(arch, pid, code, jr.nom, jr.club)
             st.session_state["_message_listes"] = f"{jr.nom} → {arch} · {tr(nom)}"
             st.rerun()
-    if cols[-1].button("📄 Fiche", key=f"sim_fiche_{ctx}_{pid}", width="stretch",
+    if cols[-1].button(":material/description: Fiche", key=f"sim_fiche_{ctx}_{pid}", width="stretch",
                        help="Ouvrir la fiche complète"):
         _tri_ouvrir(jr)
 
@@ -4104,7 +4301,7 @@ def _resume_similaire(c, arch: str, cle_fiche: tuple) -> None:
 def section_similaires(j, cle: tuple) -> None:
     """Resultat du bouton « Trouver des profils similaires »."""
     arch = cle[4]
-    st.markdown(f"#### 🔎 Profils similaires à {j.nom}")
+    st.markdown(f"#### :material/search: Profils similaires à {j.nom}")
     g1, g2, g3 = st.columns([2.2, 1.8, 1.5])
     mode = g1.radio("Ressemblance", SIM_MODES, key=f"sim_mode_{cle}", horizontal=True,
                     help="Ses qualités : chaque pilier compte d'autant plus qu'il y est fort (un P90 pèse "
@@ -4247,7 +4444,7 @@ def section_similaires(j, cle: tuple) -> None:
         })
     if n_tot > len(vue):
         p1, p2 = st.columns([1, 3], vertical_alignment="center")
-        if p1.button(f"⬇ Afficher {min(SIM_PAGE, n_tot - len(vue))} de plus", key=f"sim_plus_{cle}",
+        if p1.button(f":material/expand_more: Afficher {min(SIM_PAGE, n_tot - len(vue))} de plus", key=f"sim_plus_{cle}",
                      width="stretch", help="Ajoute les joueurs suivants en bas du tableau."):
             st.session_state[k_n] += SIM_PAGE
             st.rerun()
@@ -4266,10 +4463,10 @@ def section_similaires(j, cle: tuple) -> None:
              f"saison la plus ressemblante parmi celles qui passent les filtres. Poids : {poids_txt}.",
              "**Similarité** : 100 = identique, 50 = aussi proches que deux joueurs du poste pris au hasard. "
              "Elle dit que deux joueurs se ressemblent, pas que l'un vaut l'autre. "
-             "👉 Coche une ligne pour voir sa fiche résumé, poser ses feux et l'envoyer dans une "
+             ":material/touch_app: Coche une ligne pour voir sa fiche résumé, poser ses feux et l'envoyer dans une "
              "liste ; « Afficher plus » sous le tableau pour descendre plus loin."]
     if moi_fiab < 1:
-        notes.insert(0, f"⚠️ **{j.nom} n'a que {j.minutes:.0f} minutes** sur cette fiche : toutes les "
+        notes.insert(0, f":material/warning: **{j.nom} n'a que {j.minutes:.0f} minutes** sur cette fiche : toutes les "
                         "comparaisons sont moins fiables, et les similarités sont resserrées vers 50.")
     st.caption("  \n".join(notes))
 
@@ -4508,7 +4705,7 @@ def bloc_skillcorner(j) -> None:
     M = meta[meta["type"] == "metrique"].reset_index(drop=True)
     SCx = meta[meta["type"] == "score"].set_index("cle")
     lib = lambda m: (m.en or m.lib) if en else m.lib  # noqa: E731
-    st.markdown("#### 🏃 " + tr("Physique SkillCorner"))
+    st.markdown("#### :material/directions_run: " + tr("Physique SkillCorner"))
     choix = list(lj.index)
     if len(choix) > 1:
         i = st.selectbox("Saison et championnat SkillCorner", choix, key=f"sck_ed_{int(j.playerId)}",
@@ -4521,7 +4718,7 @@ def bloc_skillcorner(j) -> None:
                + tr("Centile dans le championnat : rang parmi tous les joueurs de champ avec 3 matchs et 270 minutes "
                     "et plus (100 = meilleur)."))
     if not bool(r.ref):
-        st.warning("Moins de 3 matchs ou 270 minutes : centiles à lire avec prudence.", icon="⚠️")
+        st.warning("Moins de 3 matchs ou 270 minutes : centiles à lire avec prudence.", icon=":material/warning:")
 
     # scores (piliers)
     ordre = ["global", "volume", "intensite", "vitesse", "explosivite", "cod", "avec", "sans"]
@@ -4705,17 +4902,21 @@ def carte_joueur(j, extra=None) -> None:
     st.markdown(f"#### Fiche joueur · {arch}")
     with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
         st.markdown(f"## {j.nom}", width="content")
-        bouton_comparer(*cle, j.nom, key=f"fiche_{_cle_texte(cle)}", libelle="⚖️ Comparer")
+        if (_drap := html_drapeaux(j.playerId, grand=True)):        # 13/12/2026 : nationalites
+            st.markdown(_drap, unsafe_allow_html=True, width="content")
+        bouton_comparer(*cle, j.nom, key=f"fiche_{_cle_texte(cle)}", libelle=":material/compare_arrows: Comparer")
+        if contrat_dispo():
+            bouton_contrat(j, key=f"fiche_{_cle_texte(cle)}")      # 13/12/2026 : contrat corrigeable
     if j.position in POSTES_REGROUPES:
-        st.caption(f"➕ Fiche regroupée : {POSTES_REGROUPES[j.position]} additionnés (aucun des deux "
+        st.caption(f":material/add: Fiche regroupée : {POSTES_REGROUPES[j.position]} additionnés (aucun des deux "
                    "n'atteint 400 minutes seul). Classée parmi les fiches du poste sans en faire partie ; "
                    "pas de jeu sous pression ni de carte des touches pour ce regroupement.")
     lieu = f"{j.club} · {j.competition}"
     if pd.notna(j.pays):
         lieu += f" ({j.pays}" + (f", D{int(j.niveau)})" if pd.notna(j.niveau) else ")")
     role = (f" · rôle Impect {j.role_milieu}" if arch in ("SIX", "EIGHT") and pd.notna(j.role_milieu) else "")
-    st.caption(f"{lieu} · {j.saison} · {j.poste}" + (f" ({j.side})" if pd.notna(j.side) else "")
-               + f" · archétype {arch}{role}")
+    ligne_lieu(j, f"{lieu} · {j.saison} · {j.poste}" + (f" ({j.side})" if pd.notna(j.side) else "")
+               + f" · archétype {arch}{role}", grand=True)          # 13/12/2026 : blason du club
     rayures(fine=True)
 
     # Acces direct aux fiches des autres saisons (seules existent celles ou il
@@ -4731,7 +4932,7 @@ def carte_joueur(j, extra=None) -> None:
                 aide += " — même club, division et poste : intégrée aux deux graphes de cette fiche"
             elif h.courbe:
                 aide += " — même poste, autre club et/ou championnat : intégrée à la courbe Évolution"
-            marque = " ✓" if h.continuite else (" 📈" if h.courbe else "")
+            marque = " ✓" if h.continuite else (" ↗" if h.courbe else "")
             if col.button(f"{h.saison} · {h.club} · {h.score:.0f}{marque}",
                           key=f"saison_{cle}_{h.squadId}_{h.iterationId}_{h.position}",
                           width="stretch", help=aide):
@@ -4741,7 +4942,7 @@ def carte_joueur(j, extra=None) -> None:
             aides.append("✓ = même club, même division, même poste : ajoutée en gris aux graphes "
                          "Évolution et Adversaires")
         if autres["courbe"].any():
-            aides.append("📈 = même poste mais autre club et/ou championnat : ajoutée en orange à la "
+            aides.append("↗ = même poste mais autre club et/ou championnat : ajoutée en orange à la "
                          "courbe Évolution seulement")
         if aides:
             st.caption(" · ".join(aides) + ".")
@@ -4797,11 +4998,16 @@ def carte_joueur(j, extra=None) -> None:
                           "contrat entre », sauf si la case « Garder aussi les joueurs sans date » est cochée."))
         else:
             _reste = float(j.contrat_annees) if pd.notna(j.contrat_annees) else 0.0
+            _ct_man = contrat_manuel_info(j.playerId)
             _mets.append(("Fin de contrat", f"{_fin:%m/%Y}",
-                          (f"{_reste:.1f} an{'s' if _reste >= 2 else ''} restant{'s' if _reste >= 2 else ''}"
+                          ("corrigée à la main" if _ct_man else
+                           f"{_reste:.1f} an{'s' if _reste >= 2 else ''} restant{'s' if _reste >= 2 else ''}"
                            .replace(".", ",") if _reste > 0 else "date dépassée"),
-                          "Date de fin de contrat selon Impect. Une date dépassée veut dire que la fiche "
-                          "Impect n'est pas à jour ou que le joueur est libre : à vérifier."))
+                          (f"Date corrigée à la main (Impect : {_ct_man['impect']:%m/%Y}). " if _ct_man and _ct_man["impect"]
+                           else "Date corrigée à la main (Impect : non renseignée). " if _ct_man else
+                           "Date de fin de contrat selon Impect. ")
+                          + "Une date dépassée veut dire que la fiche n'est pas à jour ou que le joueur est "
+                            "libre : à vérifier. Bouton calendrier à côté du nom pour la corriger."))
     _mets += [("Pied", j.pied_fort or "—", None, None),
               ("Taille", n_(j.taille_cm, "{:.0f} cm"), None, None)]
     # 09/12/2026 (Alex) : similarite au(x) joueur(s) de reference du poste (SIM_REF : une ou deux
@@ -4848,13 +5054,11 @@ def carte_joueur(j, extra=None) -> None:
     bloc_feux(j.playerId, f"fiche_{cle}")
     bloc_envoi_liste(j, cle)   # 03/12/2026
 
-    b1, b2, b3, b4 = st.columns([1, 1, 1, 2])
-    if b1.button(f"Ajouter à « {shortlist} »", width="stretch", key=f"add_{cle}"):
-        ajouter(shortlist, j); st.toast(f"{j.nom} ajouté à « {shortlist} »"); st.rerun()
-    if b2.button("🚫 Exclure ce joueur", width="stretch", key=f"exc_{cle}",
+    b2, b3, b4 = st.columns([1, 1, 2])          # 13/12/2026 : plus d'ajout aux anciennes shortlists
+    if b2.button(":material/block: Exclure ce joueur", width="stretch", key=f"exc_{cle}",
                  help="Il ne sera plus proposé dans les recherches par poste."):
         ajouter("exclus", j); st.toast(f"{j.nom} exclu"); st.rerun()
-    if b3.button(f"🏟️ Effectif de {j.club}", width="stretch", key=f"clu_{cle}"):
+    if b3.button(f":material/stadium: Effectif de {j.club}", width="stretch", key=f"clu_{cle}"):
         if "fiche" in st.query_params:
             del st.query_params["fiche"]
         st.query_params["club"] = f"{int(j.squadId)}-{int(j.iterationId)}"
@@ -4862,7 +5066,7 @@ def carte_joueur(j, extra=None) -> None:
     # Bascule : un premier clic affiche la liste, un second la referme. L'etat est
     # garde par fiche, pour qu'elle reste ouverte quand on regle ses filtres.
     _sim_ouvert = f"sim_ouvert_{cle}"
-    if b4.button("🔎 Trouver des profils similaires", width="stretch", key=f"sim_btn_{cle}",
+    if b4.button(":material/person_search: Trouver des profils similaires", width="stretch", key=f"sim_btn_{cle}",
                  help="Les joueurs du même poste qui lui ressemblent le plus, d'abord sur ses qualités "
                       "(ses meilleurs piliers), en tenant compte du niveau du club."):
         st.session_state[_sim_ouvert] = not st.session_state.get(_sim_ouvert, False)
@@ -4880,7 +5084,7 @@ def carte_joueur(j, extra=None) -> None:
             f"**Échantillon réduit : {j.minutes:.0f} minutes à ce poste**, moins de {MINUTES_FIABLES}. "
             "Les profils RCSC et le jeu sous pression ci-dessous sont à prendre avec précaution : "
             "quelques matchs suffisent encore à les déplacer. Le score, lui, est calculé comme pour "
-            f"tous les joueurs à partir de {MINUTES_PROFILS} minutes.", icon="⚠️")
+            f"tous les joueurs à partir de {MINUTES_PROFILS} minutes.", icon=":material/warning:")
     section_profils(cle, j.minutes)
     section_pression(j)
     section_pivot(j)
@@ -4976,16 +5180,16 @@ def carte_joueur(j, extra=None) -> None:
         st.markdown("**Historique du joueur**")
         if len(hist) > 1:
             vue = hist.assign(fiche=["▶ affichée" if c else ("✓ dans les 2 graphes" if k else
-                                                              ("📈 courbe Évolution" if b else ""))
+                                                              ("↗ courbe Évolution" if b else ""))
                                      for c, k, b in zip(hist["courante"], hist["continuite"],
                                                         hist["courbe"])])
             st.dataframe(vue, hide_index=True, width="stretch",
                          column_order=["saison", "club", "competition", "poste", "score",
                                        "minutes", "fiche"])
             st.caption("Saisons où il a assez joué pour être évalué à cet archétype. Boutons "
-                       "« 📅 Ses autres saisons » en haut de la fiche pour les ouvrir. "
+                       "« Ses autres saisons » en haut de la fiche pour les ouvrir. "
                        "« ✓ dans les 2 graphes » = même poste, club et division ; "
-                       "« 📈 courbe Évolution » = même poste, autre club et/ou championnat.")
+                       "« ↗ courbe Évolution » = même poste, autre club et/ou championnat.")
         else:
             st.caption("Une seule saison évaluée à ce poste pour ce joueur.")
 
@@ -5091,7 +5295,7 @@ def section_monitoring(m, fiche) -> None:
     de chaque match (et niveau des adversaires), piliers periode vs saison."""
     debut, fin = bornes_periode()
     arch = m.archetype_courant
-    st.markdown(f"#### 📡 Sur les {periode} derniers jours — du {debut:%d/%m} au {fin:%d/%m/%Y}")
+    st.markdown(f"#### :material/update: Sur les {periode} derniers jours — du {debut:%d/%m} au {fin:%d/%m/%Y}")
     autre_poste = fiche is not None and fiche.archetype_courant != arch
     if autre_poste:
         st.caption(f"ℹ️ Fiche de saison affichée : **{fiche.saison} à {fiche.club}, archétype "
@@ -5136,7 +5340,7 @@ def section_monitoring(m, fiche) -> None:
                    (int(m.playerId), int(m.squadId), debut.to_pydatetime(), fin.to_pydatetime()))["n"].iloc[0]
     g1, g2 = st.columns([3, 2])
     with g1:
-        st.markdown("##### 🗓️ Niveau de chaque match")
+        st.markdown("##### :material/calendar_month: Niveau de chaque match")
         if matchs.empty:
             st.caption("Aucun match détaillé à ce poste sur la période.")
         else:
@@ -5166,7 +5370,7 @@ def section_monitoring(m, fiche) -> None:
                                             "palier": st.column_config.TextColumn("Niveau de l'adversaire"),
                                             "niveau": st.column_config.NumberColumn("Niveau du match")})
     with g2:
-        st.markdown("##### 🧱 Piliers : période vs saison")
+        st.markdown("##### :material/bar_chart: Piliers : période vs saison")
         pm = requete("""SELECT p.pilier, p.percentile, w.poids FROM mon.mon_pilier p
             JOIN mon.mon_pilier_poids w USING (archetype, pilier)
             WHERE p.periode_jours=? AND p.playerId=? AND p.squadId=? AND p.archetype=?""",
@@ -5208,10 +5412,8 @@ def carte_monitoring(m) -> None:
         lieu += f" ({m.pays}" + (f", D{int(m.niveau)})" if pd.notna(m.niveau) else ")")
     st.caption(f"{lieu} · {m.saison} · {m.poste} · archétype {m.archetype_courant}")
     j = m.copy()
-    b1, b2, _ = st.columns([1, 1, 3])
-    if b1.button(f"Ajouter à « {shortlist} »", width="stretch", key=f"mon_add_{m.playerId}"):
-        ajouter(shortlist, j); st.toast(f"{m.nom} ajouté à « {shortlist} »"); st.rerun()
-    if b2.button("🚫 Exclure ce joueur", width="stretch", key=f"mon_exc_{m.playerId}"):
+    b2, _ = st.columns([1, 4])                 # 13/12/2026 : plus d'ajout aux anciennes shortlists
+    if b2.button(":material/block: Exclure ce joueur", width="stretch", key=f"mon_exc_{m.playerId}"):
         ajouter("exclus", j); st.toast(f"{m.nom} exclu"); st.rerun()
     bloc_feux(m.playerId, f"mon_{m.playerId}")
     section_monitoring(m, None)
@@ -5252,7 +5454,7 @@ def vue_monitoring() -> None:
     premier, dernier = page_m * PAR_PAGE + 1, page_m * PAR_PAGE + len(res_m)
     st.caption(f"Joueurs ayant joué au moins {minutes_min} min à ce poste entre le {debut:%d/%m/%Y} et le "
                f"{fin:%d/%m/%Y} (données de matchs publiées le {fin:%d/%m/%Y}) : **{premier} à {dernier}** "
-               f"sur {total_m}, classés par {tri_monitoring.lower()}. 👉 Clique sur une ligne pour ouvrir la "
+               f"sur {total_m}, classés par {tri_monitoring.lower()}. :material/touch_app: Clique sur une ligne pour ouvrir la "
                "fiche : sa fiche de saison, plus le niveau de chacun de ses matchs de la période.")
     event = st.dataframe(
         res_m, hide_index=True, width="stretch", height=430, key=f"tableau_mon_{page_m}",
@@ -5324,11 +5526,11 @@ def vue_monitoring() -> None:
 # (chaque nuit par maj_auto.py) : ligne sans couleur -> Suivi, verte -> Suivi
 # tres interessant. Un clic sur le nom de la fiche resume ouvre la fiche complete.
 TRI_CATEGORIES = {   # code en base -> (nom de la liste, pictogramme, libelle court du bouton)
-    "tres_interessant": ("Suivi très intéressant", "⭐", "Très intéressant"),
-    "suivi": ("Suivi", "👁️", "Suivi"),
-    "trop_cher": ("Probablement trop cher", "💰", "Trop cher"),
-    "pas_assez_fort": ("Probablement pas assez fort", "📉", "Pas assez fort"),
-    "neutre": ("Neutre", "⚪", "Neutre"),
+    "tres_interessant": ("Suivi très intéressant", ":material/star:", "Très intéressant"),
+    "suivi": ("Suivi", ":material/visibility:", "Suivi"),
+    "trop_cher": ("Probablement trop cher", ":material/euro:", "Trop cher"),
+    "pas_assez_fort": ("Probablement pas assez fort", ":material/trending_down:", "Pas assez fort"),
+    "neutre": ("Neutre", ":material/radio_button_unchecked:", "Neutre"),
 }
 TRI_A_TRIER = "__a_trier"          # cible « remettre a trier » d'un deplacement
 # Fin de saison, pour garder la saison la plus recente d'un joueur :
@@ -5470,7 +5672,7 @@ def bloc_feux(player_id, cle: str, hors_liste: bool = False) -> None:
     f = tri_feux([pid])
     actuel = f.iloc[0] if not f.empty else pd.Series(dtype=object)
     cols = st.columns([1.3, 1, 1, 1], vertical_alignment="bottom")
-    cols[0].markdown("**🚦 Feux de la liste**")
+    cols[0].markdown("**:material/traffic: Feux de la liste**")
     if places:
         cols[0].caption(" · ".join(f"{str(a).split(' ')[0]} : {TRI_CATEGORIES.get(c, (c, ''))[1]} "
                                    f"{tr(TRI_CATEGORIES.get(c, (c,))[0])}" for a, c in places))
@@ -5495,7 +5697,7 @@ def bloc_envoi_liste(j, cle) -> None:
     arch_def = j.archetype_courant if j.archetype_courant in ARCHETYPES else postes[0]
     places = dict(sql_listes("SELECT archetype, categorie FROM tri_listes WHERE playerId=?", [pid]))
     c0, c1, c2, c3 = st.columns([1.3, 1, 1.6, 1], vertical_alignment="bottom")
-    c0.markdown("**📋 Tri & listes**")
+    c0.markdown("**:material/checklist: Tri & listes**")
     if places:
         c0.caption(f"Classé : " + " · ".join(f"{a} {TRI_CATEGORIES.get(c, (c, ''))[1]}" for a, c in places.items()))
     else:
@@ -5504,7 +5706,7 @@ def bloc_envoi_liste(j, cle) -> None:
                          format_func=lambda a: f"{a} — {tr(ARCHETYPES[a])}")
     cibles = [c for c in TRI_CATEGORIES if c != places.get(poste)]
     dest = c2.selectbox("Liste", cibles, key=f"fl_dest_{cle}",
-                        format_func=lambda c: f"{TRI_CATEGORIES[c][1]} {tr(TRI_CATEGORIES[c][0])}")
+                        format_func=lambda c: tr(TRI_CATEGORIES[c][0]))
     if c3.button("Envoyer", key=f"fl_ok_{cle}", width="stretch", type="primary",
                  help="Range le joueur dans cette liste du poste choisi (il y est déplacé s'il est déjà classé "
                       "à ce poste)."):
@@ -5680,7 +5882,7 @@ def _filtres_colonnes(v: pd.DataFrame):
     if "contrat_fin" in v:
         v["contrat_an"] = pd.to_datetime(v["contrat_fin"], errors="coerce").dt.year
     masque, actif = pd.Series(True, index=v.index), False
-    with st.expander("🔎 Filtrer par colonne", expanded=True):   # ouvert par défaut (Alex, 27/11)
+    with st.expander(":material/filter_list: Filtrer par colonne", expanded=True):   # ouvert par défaut (Alex, 27/11)
         cols = st.columns(4)
         i = 0
         for c_, lib in FILTRES_NUM.items():
@@ -6144,12 +6346,16 @@ def fiche_resume(j, ctx: str, m=None) -> None:
                              help="Ouvrir la fiche complète"):
                     _tri_ouvrir(j)
                 _bouton_copier(str(j.nom))
+                if (_drap := html_drapeaux(j.playerId, grand=True)):    # 13/12/2026 : nationalites
+                    st.markdown(_drap, unsafe_allow_html=True, width="content")
                 if not ctx.startswith("cmp"):
                     bouton_comparer(*cle, j.nom, key=f"{ctx}_{_cle_texte(cle)}")
+                if contrat_dispo() and not ctx.startswith("cmp"):
+                    bouton_contrat(j, key=f"res_{ctx}_{_cle_texte(cle)}")
             lieu = f"{j.club} · {j.competition}"
             if pd.notna(j.pays):
                 lieu += f" ({j.pays}" + (f", D{int(j.niveau)})" if pd.notna(j.niveau) else ")")
-            st.caption(f"{lieu} · {j.saison} · {j.poste} · archétype {arch}")
+            ligne_lieu(j, f"{lieu} · {j.saison} · {j.poste} · archétype {arch}")   # 13/12/2026 : blason
         # Les trois cases de tete, un cran plus grandes que les autres (CSS st-key-tri_tete_).
         tete = [(t2, f"{COURT} saison", n_(j.score),
                  f"rang {int(j.rang_mondial)}" if pd.notna(j.rang_mondial) else None, LECTURES[lecture]["aide"]),
@@ -6164,7 +6370,8 @@ def fiche_resume(j, ctx: str, m=None) -> None:
         with g:
             _fin = pd.to_datetime(j.get("contrat_fin"), errors="coerce")
             l1 = [("Âge", n_(j.age), None), ("Minutes", n_(j.minutes, "{:.0f}"), f"{n_(j.matchs, '{:.0f}')} matchs"),
-                  ("Fin de contrat", f"{_fin:%m/%Y}" if pd.notna(_fin) else "—", None)]
+                  ("Fin de contrat", (f"{_fin:%m/%Y}" if pd.notna(_fin) else "—")
+                   + (" ✎" if contrat_manuel_info(j.playerId) else ""), None)]   # ✎ = corrigee a la main
             l2 = [("Pied", j.pied_fort or "—", None), ("Taille", n_(j.taille_cm, "{:.0f} cm"), None)]
             # 12/12/2026 (Alex) : buts · passes dec. pour tous les postes (la progression est montee en tete).
             if "buts" in j.index and pd.notna(j.buts):
@@ -6351,7 +6558,7 @@ def vue_comparaison(param: str) -> None:
                              help="Retirer de la comparaison"):
                     maj([c_ for c_ in cles if c_ != c])
     if len({j.archetype_courant for j in js}) > 1:
-        st.caption("⚠️ Postes différents : score, percentile et piliers sont calculés chacun dans son poste ; "
+        st.caption(":material/warning: Postes différents : score, percentile et piliers sont calculés chacun dans son poste ; "
                    "les piliers ne se comparent pas ligne à ligne.")
     tab, coul = _cmp_tableau(js)
     # Un meme joueur sur deux saisons : la saison et le club distinguent les colonnes.
@@ -6398,7 +6605,7 @@ def _boutons_tri(j, ctx: str, fiche: bool = True) -> None:
             tri_classer(archetype, j.playerId, code, j.nom, j.club)
             st.session_state["_message_listes"] = f"{j.nom} → {tr(nom)}"
             st.rerun()
-    if cols[5].button("⏭ Passer", key=f"tri_passer_{ctx}", width="stretch",
+    if cols[5].button(":material/skip_next: Passer", key=f"tri_passer_{ctx}", width="stretch",
                       help="Le laisser à trier et voir le joueur suivant"):
         st.session_state[f"tri_saut_{ctx}"] = st.session_state.get(f"tri_saut_{ctx}", 0) + 1
         st.rerun()
@@ -6407,7 +6614,7 @@ def _boutons_tri(j, ctx: str, fiche: bool = True) -> None:
                       help=f"Annuler le dernier classement : {a['nom']}" if a else "Rien à annuler"):
         st.session_state["_message_listes"] = f"Classement annulé : {tri_annuler()}"
         st.rerun()
-    if fiche and cols[7].button("📄 Fiche", key=f"tri_fiche_{ctx}", width="stretch",
+    if fiche and cols[7].button(":material/description: Fiche", key=f"tri_fiche_{ctx}", width="stretch",
                                 help="Ouvrir la fiche complète"):
         _tri_ouvrir(j)
 
@@ -6543,7 +6750,7 @@ def _bloc_screening() -> None:
     a_trancher = scr[scr["statut"].isin(["conflit", "a_verifier"])].sort_values(["archetype", "nom_excel"])
     nb = scr["statut"].value_counts()
     maj = pd.to_datetime(scr["maj_le"]).max()
-    with st.expander(f"📋 Fichier de screening · {len(a_trancher)} nom{'s' if len(a_trancher) > 1 else ''} "
+    with st.expander(f":material/upload_file: Fichier de screening · {len(a_trancher)} nom{'s' if len(a_trancher) > 1 else ''} "
                      "à trancher", expanded=False):
         st.caption(f"Dernier import le {maj:%d/%m/%Y} à {maj:%H:%M} : {int(nb.get('lie', 0))} joueurs reliés à Impect, "
                    f"{int(nb.get('introuvable', 0))} absents d'Impect (ignorés), {int(nb.get('ignore', 0))} "
@@ -6577,7 +6784,15 @@ def _colonnes_liste(df: pd.DataFrame, liste: bool = True) -> list[str]:
     """Ordre des colonnes de l'onglet Listes, repris par Trier en liste (03/12/2026). liste=False : sans les
     colonnes propres a un joueur deja classe (poste evalue, note, origine, date de classement)."""
     feux_cols = [f"feu_{c_}" for c_ in TRI_FEUX]
-    cols = ["choisir", "nom", *feux_cols, "age", "club", "competition", "saison", "score", "percentile", "profil_principal",
+    # 13/12/2026 : blason du club (image Impect) juste avant son nom. Ajoute ici au tableau lui-meme :
+    # cette fonction est appelee sur le DataFrame affiche, juste avant st.dataframe.
+    if "squadId" in df and "blason" not in df:
+        try:
+            df["blason"] = pd.to_numeric(df["squadId"], errors="coerce").map(
+                lambda s: url_blason(s) if pd.notna(s) else None)
+        except Exception:                   # noqa: BLE001 -- vue en lecture seule : pas de blason
+            pass
+    cols = ["choisir", "nom", *feux_cols, "age", "blason", "club", "competition", "saison", "score", "percentile", "profil_principal",
             ("score_v8" if SC == "qualite_actuelle" else "qualite"), "contrat_fin", "minutes", "pied_fort",
             *SIM_REF_COLONNES, "performance", "progression", "gros_matchs", "rang_mondial", "pays", "niveau"]
     if liste:
@@ -6606,6 +6821,7 @@ def _config_colonnes_liste(serre: bool = False) -> dict:
         # Largeurs reduites (px) pour voir minutes et pied fort sans defiler.
         "nom": st.column_config.TextColumn("Nom", width=w["nom"]),
         "age": st.column_config.NumberColumn("Âge", width=w["age"]),
+        "blason": st.column_config.ImageColumn("", width=30),   # 13/12/2026
         "club": st.column_config.TextColumn("Club", width=w["club"]),
         "competition": st.column_config.TextColumn("Compétition", width=w["competition"]),
         "feux_total": st.column_config.NumberColumn(
@@ -6650,7 +6866,7 @@ def _config_colonnes_liste(serre: bool = False) -> dict:
 # 03/12/2026 (Alex) : Trier en liste. Le mode un par un (« Tinder ») reste celui par defaut ; la liste montre les
 # joueurs qui restent a trier (memes filtres, meme ordre « Classer par ») avec les colonnes de l'onglet Listes,
 # feux compris, et permet un tri groupe.
-TRI_MODES = {"carte": "🃏 Un par un", "liste": "📋 En liste"}
+TRI_MODES = {"carte": ":material/style: Un par un", "liste": ":material/view_list: En liste"}
 TRI_LISTE_TAILLES = [50, 100, 200, 500]
 
 
@@ -6706,7 +6922,7 @@ def _trier_en_liste(exclus: list[int], ordre: str, conts: list[str]) -> None:
     sel = [int(i) for i in np.flatnonzero(ev["choisir"].fillna(False).astype(bool).to_numpy())]
     a1, a2, a3, a4 = st.columns([2, 1.1, 1.1, 1.3], vertical_alignment="bottom")
     dest = a1.selectbox("Envoyer la sélection vers", list(TRI_CATEGORIES), key=f"tri_lot_dest_{arch}",
-                        format_func=lambda c_: f"{TRI_CATEGORIES[c_][1]} {tr(TRI_CATEGORIES[c_][0])}")
+                        format_func=lambda c_: tr(TRI_CATEGORIES[c_][0]))
     if a2.button(f"Envoyer ({len(sel)})", key=f"tri_lot_ok_{arch}", disabled=not sel, width="stretch",
                  type="primary", help="Coche une ou plusieurs lignes du tableau."):
         for i in sel:
@@ -6726,7 +6942,7 @@ def _trier_en_liste(exclus: list[int], ordre: str, conts: list[str]) -> None:
         st.session_state["_tri_version"] = version + 1
         st.session_state["_message_listes"] = f"Envoi groupé annulé : {len(lot['ids'])} joueur(s) remis à trier"
         st.rerun()
-    if a4.button("📄 Ouvrir la fiche", key=f"tri_lot_fiche_{arch}", width="stretch", disabled=len(sel) != 1):
+    if a4.button(":material/description: Ouvrir la fiche", key=f"tri_lot_fiche_{arch}", width="stretch", disabled=len(sel) != 1):
         _tri_ouvrir(df.iloc[sel[0]])
     if len(sel) == 1:
         fiche_resume(df.iloc[sel[0]], "trier_liste")
@@ -6849,7 +7065,7 @@ def vue_listes() -> None:
                     f"{len(ids_sel)} joueur{'s' if len(ids_sel) > 1 else ''} → "
                     + tr("à trier" if dest == TRI_A_TRIER else TRI_CATEGORIES[dest][0]))
                 st.rerun()
-            if a3.button("📄 Ouvrir la fiche", key=f"tri_ouv_{arch}_{code}", width="stretch",
+            if a3.button(":material/description: Ouvrir la fiche", key=f"tri_ouv_{arch}_{code}", width="stretch",
                          disabled=len(sel) != 1 or pd.isna(df.iloc[sel[0]]["squadId"]) if sel else True):
                 _tri_ouvrir(df.iloc[sel[0]])
             a4.download_button("Exporter la liste (Excel)",
@@ -7314,8 +7530,8 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
     if POIDS_MODIFIES:
         st.info(f"**Poids modifiés** — âge {K_AGE * 100:.0f} %, niveau du club {K_NIVEAU * 100:.0f} %. "
                 "Score, Score hors âge, rangs et percentiles sont recalculés avec ces poids ; la Qualité "
-                "actuelle est inchangée. Réglage dans la barre latérale, « ⚖️ Poids de l'âge et du niveau ».",
-                icon="⚖️")
+                "actuelle est inchangée. Réglage dans la barre latérale, « Poids de l'âge et du niveau ».",
+                icon=":material/tune:")
     # ----------------------------------------------------------------- vue fiche
     # Ouverte depuis "Ses autres saisons" : prime sur la vue club et la recherche,
     # le bouton retour ramene la ou l'on etait (effectif du club ou recherche).
@@ -7369,7 +7585,7 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
         m1.metric("Joueurs", len(effectif))
         m2.metric(f"{COURT} médiane", n_(effectif["score"].median()))
         m3.metric("Âge médian", n_(effectif["age"].median()))
-        st.caption("👉 Clique sur une ligne pour ouvrir la fiche du joueur.")
+        st.caption(":material/touch_app: Clique sur une ligne pour ouvrir la fiche du joueur.")
         ev = st.dataframe(
             effectif, hide_index=True, width="stretch", height=430, key="effectif",
             on_select="rerun", selection_mode="single-row",
@@ -7436,15 +7652,15 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
         if profil_id:
             _tri = "correspondance au profil" if tri_profil == "Correspondance" else lecture.lower()
             st.caption(f"Joueurs **{premier} à {dernier}** sur {total} qui correspondent au profil "
-                       f"**{_choix_profil}**, classés par {_tri}. 👉 Clique sur une ligne pour ouvrir la fiche.")
+                       f"**{_choix_profil}**, classés par {_tri}. :material/touch_app: Clique sur une ligne pour ouvrir la fiche.")
             _colonnes_profil = ["corr_profil"]
         elif tri_pivot:
             st.caption(f"Joueurs **{premier} à {dernier}** sur {total}, classés par pivot aérien (score en bêta). "
-                       "👉 Clique sur une ligne pour ouvrir la fiche du joueur.")
+                       ":material/touch_app: Clique sur une ligne pour ouvrir la fiche du joueur.")
             _colonnes_profil = ["profil_principal"]
         else:
             st.caption(f"Joueurs **{premier} à {dernier}** sur {total}, classés par {lecture.lower()}. "
-                       "👉 Clique sur une ligne pour ouvrir la fiche du joueur.")
+                       ":material/touch_app: Clique sur une ligne pour ouvrir la fiche du joueur.")
             _colonnes_profil = ["profil_principal"]
         _colonnes_pivot = (["pivot_score_pct", "pivot_n", "pivot_par90", "pivot_fiabilite_classe"]
                            if archetype == "NINE" and "pivot_score" in res else [])
@@ -7932,7 +8148,7 @@ def vue_pression() -> None:
     vue["prudence"] = np.where(vue["minutes"] < PRESSION_MINUTES_PLEINES, "⚠", "")
     st.caption(f"Joueurs **1 à {len(vue)}** sur {len(v)}, classés par **{CLASSER[tri].lower()}**"
                + (" (valeur ramenée au contexte de la JPL)" if ajuste and tri != "score_pression" else "")
-               + ". 👉 Clique sur une ligne pour ouvrir la fiche du joueur.")
+               + ". :material/touch_app: Clique sur une ligne pour ouvrir la fiche du joueur.")
     cols_m = [f"{pref}{m}" for m in PRESSION_METRIQUES]
     ev = st.dataframe(
         vue, hide_index=True, width="stretch", height=430, key=f"pr_tbl_{pos}_{jeu}_{tri}_{ajuste}",
@@ -8116,7 +8332,7 @@ def _vue_jeunes() -> None:
     c3.metric("Âge médian", n_(v["age"].median()))
     st.caption("Score = performance au poste (ajustée selon l'adversaire de chaque match) + âge, sans "
                "ajustement de niveau. Références de score figées sur les championnats. "
-               "👉 Clique sur une ligne : la fiche s'affiche en dessous.")
+               ":material/touch_app: Clique sur une ligne : la fiche s'affiche en dessous.")
     # Tournois en cours : jusqu'ou Impect a livre les matchs (base reconstruite chaque nuit)
     _encours = ed[ed["iterationId"].isin(ids)
                   & (ed["date_fin"] >= pd.Timestamp.now().date() - pd.Timedelta(days=30))]
@@ -8172,7 +8388,7 @@ def section_matchs_jeunes(j) -> None:
             ORDER BY date""", (int(j.playerId), int(j.squadId), int(j.iterationId), j.archetype_courant))
     except duckdb.Error:
         return
-    st.markdown("##### 🗓️ Ses matchs dans ce tournoi")
+    st.markdown("##### :material/calendar_month: Ses matchs dans ce tournoi")
     if m.empty:
         st.caption("Aucun match détaillé à ce poste dans ce tournoi.")
         return
@@ -8232,7 +8448,7 @@ with onglet_rcsc:
                 # ---------------- equipe type ----------------
                 st.markdown("#### Équipe type 4-2-3-1")
                 st.caption("À chaque poste, le joueur qui a le plus joué **à ce poste** sur la "
-                           "saison. 👉 Le bouton ouvre sa fiche complète.")
+                           "saison. :material/touch_app: Le bouton ouvre sa fiche complète.")
                 # 09/12/2026 (Alex) : les joueurs poses sur un terrain dessine (CSS
                 # st-key-terrain_rcsc : lignes noires sur fond blanc).
                 with st.container(key="terrain_rcsc"):
@@ -8282,7 +8498,7 @@ with onglet_rcsc:
                 # ---------------- effectif complet ----------------
                 st.markdown("#### Tous les joueurs évalués")
                 st.caption("Un joueur ayant tenu deux postes apparaît une ligne par poste. "
-                           "👉 Coche une ligne pour ouvrir sa fiche.")
+                           ":material/touch_app: Coche une ligne pour ouvrir sa fiche.")
                 # Une colonne entierement vide est affichee "None" par
                 # st.dataframe des qu'elle a un format : on la retire plutot.
                 # (la progression demande deux fenetres de match, elle n'existe
@@ -8379,20 +8595,17 @@ def piliers_de(cles: tuple) -> pd.DataFrame:
     return p[["playerId", "pilier", "poids", "percentile"]]
 
 
-_toutes = listes_noms()
-_onglets_noms = ([shortlist] if shortlist not in _toutes else []) + _toutes
-st.markdown("#### Suivi")
-st.subheader(f"Mes listes · {len(_toutes)}")
-st.caption("Navigue d'une liste à l'autre par les onglets. Les valeurs affichées sont **recalculées "
-           "à chaque build** : un joueur ajouté l'an dernier montre son niveau actuel.")
-_onglets = st.tabs([f"{n} ({len(contenu(n))})" for n in _onglets_noms] + ["Joueurs exclus"])
-
-for _ong, nom_liste in zip(_onglets, _onglets_noms + ["exclus"]):
+# 13/12/2026 (Alex) : section « Mes listes » retiree ; reste la liste des joueurs exclus,
+# repliee, pour pouvoir en retirer un. Le code d'affichage d'une liste est inchange.
+_toutes = []                                   # plus de liste vers laquelle deplacer
+_n_exclus = len(contenu("exclus"))
+_ong = st.expander(f"Joueurs exclus ({_n_exclus})", icon=":material/block:", expanded=False)
+for nom_liste in ["exclus"]:
     with _ong:
         contenu_df = contenu(nom_liste)
         if contenu_df.empty:
             st.info("Liste vide. Ajoute des joueurs depuis leur fiche "
-                    f"(bouton « ➕ Ajouter à « {nom_liste} » »).")
+                    f"(bouton « Ajouter à « {nom_liste} » »).")
             continue
 
         vivant = enrichir_liste(tuple(contenu_df["playerId"].tolist()), SC, cle_donnees())
@@ -8416,7 +8629,7 @@ for _ong, nom_liste in zip(_onglets, _onglets_noms + ["exclus"]):
         k4.metric("Postes", df["archetype"].nunique())
         _rep = df["archetype"].value_counts()
         st.caption("Répartition : " + " · ".join(f"**{a}** {n}" for a, n in _rep.items())
-                   + (f"  \n⚠️ {_perdus} joueur(s) absent(s) du dernier build "
+                   + (f"  \n:material/warning: {_perdus} joueur(s) absent(s) du dernier build "
                       "(plus assez de minutes, ou saison non reprise) : valeurs figées à l'ajout."
                       if _perdus else ""))
 
@@ -8442,7 +8655,7 @@ for _ong, nom_liste in zip(_onglets, _onglets_noms + ["exclus"]):
             if _c in vue:
                 vue[_c] = noms_piliers(vue[_c], vue["archetype"])
 
-        st.caption("👉 Coche une ligne pour ouvrir sa fiche, plusieurs pour comparer ou déplacer.")
+        st.caption(":material/touch_app: Coche une ligne pour ouvrir sa fiche, plusieurs pour comparer ou déplacer.")
         ev_liste = st.dataframe(
             vue, hide_index=True, width="stretch", height=min(430, 80 + 36 * len(vue)),
             key=f"tbl_{nom_liste}", on_select="rerun", selection_mode="multi-row",
@@ -8525,7 +8738,7 @@ for _ong, nom_liste in zip(_onglets, _onglets_noms + ["exclus"]):
                 st.markdown("##### Comparaison par piliers")
                 _memes = choisis["archetype"].nunique() == 1
                 if not _memes:
-                    st.warning("⚠️ Postes différents : les piliers ne portent pas sur les mêmes "
+                    st.warning(":material/warning: Postes différents : les piliers ne portent pas sur les mêmes "
                                "compétences, la comparaison n'a de sens que pilier par pilier "
                                "quand le nom est identique.")
                 noms = dict(zip(choisis["playerId"].astype(int), choisis["nom"].astype(str)))
