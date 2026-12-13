@@ -1607,7 +1607,10 @@
 "Corriger la fin de contrat (date vue sur Transfermarkt, par exemple)": "Edit the contract end (date seen on Transfermarkt, for example)",
 "La date corrigée tient tant qu'Impect renvoie sa date actuelle. Si Impect change de date, c'est la sienne qui reprend la main.": "The edited date holds as long as Impect returns its current date. If Impect changes its date, Impect's takes over again.",
 "Impect : non renseignée": "Impect: not provided",
-"« Ses autres saisons » en haut": "« Other seasons » at the top"
+"« Ses autres saisons » en haut": "« Other seasons » at the top",
+"Double-clic pour corriger": "Double-click to edit",
+"Nouvelle taille (cm)": "New height (cm)",
+"La taille corrigée tient tant qu'Impect renvoie sa taille actuelle. Si Impect change de taille, c'est la sienne qui reprend la main.": "The edited height holds as long as Impect returns its current height. If Impect changes it, Impect's takes over again."
 },
 "f": [
 [

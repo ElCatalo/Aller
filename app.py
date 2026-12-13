@@ -626,6 +626,10 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 .modebar-container{display:none!important;}
 [data-testid="stIconMaterial"]{vertical-align:-.14em;}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
+/* 13/12/2026 : cases corrigeables au double-clic (contrat, taille) */
+.rcsc-editable{cursor:text;}
+.rcsc-editable:hover{border-color:var(--encre-3)!important;}
+[class*="st-key-rcsc_double_clic"]{display:none;}
 /* ecran de connexion : respiration verticale */
 .rcsc-accueil{padding-top:4.5rem;}
 </style>"""
@@ -1183,7 +1187,9 @@ def requete(sql: str, params: tuple = ()) -> pd.DataFrame:
         sql = sql_sans_voisins(sql)
     _df = _requete(sql, params, "jeunes" if BASE_JEUNES and JEUNES_DB is not None else "principale")
     # 13/12/2026 : fins de contrat corrigees a la main (regle : voir contrats_effectifs)
-    return appliquer_contrats(_df) if "appliquer_contrats" in globals() else _df
+    if "appliquer_contrats" in globals():
+        _df = appliquer_tailles(appliquer_contrats(_df))        # 13/12/2026 : tailles corrigees aussi
+    return _df
 
 
 # ----------------------------------------------------------------- exports
@@ -2150,6 +2156,10 @@ def con_listes():
     c.execute("""CREATE TABLE IF NOT EXISTS contrats_manuels (
         playerId BIGINT, contrat_manuel DATE, contrat_impect_ref DATE, modifie_le TIMESTAMP,
         modifie_par VARCHAR)""")
+    # 13/12/2026 : tailles corrigees a la main, meme regle que les contrats (taille_impect_ref).
+    c.execute("""CREATE TABLE IF NOT EXISTS tailles_manuelles (
+        playerId BIGINT, taille_manuelle INTEGER, taille_impect_ref INTEGER, modifie_le TIMESTAMP,
+        modifie_par VARCHAR)""")
     c.execute("""CREATE TABLE IF NOT EXISTS tri_feux (
         playerId BIGINT, critere VARCHAR, feu VARCHAR, modifie_le TIMESTAMP, modifie_par VARCHAR)""")
     return c
@@ -2546,39 +2556,230 @@ def contrat_enregistrer(pid, date_manuelle, date_impect) -> None:
     _contrats_manuels.clear()
 
 
-def bouton_contrat(j, key: str) -> None:
-    """Petit bouton crayon : corriger la fin de contrat du joueur (ou revenir a la date Impect)."""
+# Tailles corrigees a la main (13/12/2026, Alex) : la taille Impect n'est pas toujours fiable.
+# MEME REGLE que les contrats : taille_impect_ref = taille Impect au moment de la correction ; la
+# taille manuelle tient tant qu'Impect renvoie cette taille, sinon Impect reprend la main.
+@st.cache_data(ttl=60, show_spinner=False)
+def _tailles_manuelles() -> pd.DataFrame:
+    try:
+        r = sql_listes("SELECT playerId, taille_manuelle, taille_impect_ref, modifie_le, modifie_par "
+                       "FROM tailles_manuelles")
+    except Exception:
+        r = []
+    return pd.DataFrame(r, columns=["playerId", "taille_manuelle", "taille_impect_ref", "modifie_le", "modifie_par"])
+
+
+def _cm_ou_none(v):
+    v = pd.to_numeric(v, errors="coerce")
+    return None if pd.isna(v) else int(round(float(v)))
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _taille_impect(pids: tuple) -> dict:
+    """Taille Impect (celle de la base) des joueurs cites, en cm entiers."""
+    out = {}
+    if not pids:
+        return out
+    liste = ",".join(str(int(p)) for p in pids)
+    for con in (connexion,) + ((connexion_jeunes,) if JEUNES_DB is not None else ()):
+        try:
+            for pid, t in con().execute(
+                    f"SELECT playerId, taille_cm FROM dim_joueur WHERE playerId IN ({liste})").fetchall():
+                out.setdefault(int(pid), _cm_ou_none(t))
+        except Exception:
+            pass
+    return out
+
+
+def tailles_effectives() -> dict:
+    """{playerId: taille manuelle (cm)} pour les corrections qui tiennent encore."""
+    m = _tailles_manuelles()
+    if m.empty:
+        return {}
+    imp = _taille_impect(tuple(sorted(int(p) for p in m["playerId"])))
+    eff = {}
+    for r in m.itertuples():
+        pid = int(r.playerId)
+        if pid in imp and imp[pid] != _cm_ou_none(r.taille_impect_ref):
+            continue                         # Impect a change de taille : il reprend la main
+        if (t := _cm_ou_none(r.taille_manuelle)) is not None:
+            eff[pid] = t
+    return eff
+
+
+def taille_manuelle_info(pid) -> dict | None:
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return None
+    if pid not in tailles_effectives():
+        return None
+    r = _tailles_manuelles().set_index("playerId").loc[pid]
+    if isinstance(r, pd.DataFrame):
+        r = r.iloc[-1]
+    return {"manuel": _cm_ou_none(r.taille_manuelle), "impect": _cm_ou_none(r.taille_impect_ref),
+            "par": r.modifie_par, "le": pd.to_datetime(r.modifie_le, errors="coerce")}
+
+
+def appliquer_tailles(df: pd.DataFrame) -> pd.DataFrame:
+    if not isinstance(df, pd.DataFrame) or df.empty or "taille_cm" not in df or "playerId" not in df:
+        return df
+    eff = tailles_effectives()
+    if not eff:
+        return df
+    pids = pd.to_numeric(df["playerId"], errors="coerce")
+    masque = pids.isin(list(eff))
+    if not masque.any():
+        return df
+    df = df.copy()
+    df.loc[masque, "taille_cm"] = pids[masque].astype("int64").map(eff).astype(float)
+    return df
+
+
+def taille_enregistrer(pid, taille_manuelle, taille_impect) -> None:
+    sql_listes("DELETE FROM tailles_manuelles WHERE playerId=?", [int(pid)])
+    if taille_manuelle is not None:
+        sql_listes("INSERT INTO tailles_manuelles (playerId, taille_manuelle, taille_impect_ref, modifie_le, "
+                   "modifie_par) VALUES (?,?,?,now(),?)",
+                   [int(pid), int(taille_manuelle), taille_impect, st.session_state.get("connecte", "?")])
+    _tailles_manuelles.clear()
+
+
+# Double-clic sur une case « Fin de contrat » / « Taille » (13/12/2026, Alex : pas de bouton en plus).
+# Les fiches inscrivent leur joueur dans FICHES_EDITABLES et posent leurs cases dans un bloc
+# `rcsc_edit_<playerId>_<contexte>` ; ecoute_double_clic(), en bas de page, monte un composant JS
+# invisible qui renvoie « champ:playerId:horodatage » et ouvre la fenetre de correction.
+FICHES_EDITABLES: dict[int, object] = {}
+
+
+def cle_edition(j, ctx: str) -> str:
+    FICHES_EDITABLES[int(j.playerId)] = j
+    return f"rcsc_edit_{int(j.playerId)}_{re.sub(r'[^A-Za-z0-9]', '', str(ctx))}"
+
+
+_JS_DOUBLE_CLIC = """
+export default function(component) {
+  const { setTriggerValue, data } = component;
+  window.__rcscCorriger = setTriggerValue;
+  const champ = (m) => {
+    const lab = ((m.querySelector('[data-testid="stMetricLabel"]') || {}).innerText || '').trim().toLowerCase();
+    if (lab.startsWith('fin de contrat') || lab.startsWith('contract')) return 'contrat';
+    if (lab.startsWith('taille') || lab.startsWith('height')) return 'taille';
+    return null;
+  };
+  const marquer = () => document.querySelectorAll('[class*="st-key-rcsc_edit_"] [data-testid="stMetric"]')
+    .forEach((m) => { if (champ(m)) { m.classList.add('rcsc-editable'); m.title = (data && data.aide) || ''; } });
+  setTimeout(marquer, 150); setTimeout(marquer, 900); setTimeout(marquer, 2500);
+  if (!window.__rcscEcoute) {
+    window.__rcscEcoute = true;
+    document.addEventListener('dblclick', (e) => {
+      const m = e.target.closest && e.target.closest('[data-testid="stMetric"]');
+      if (!m) return;
+      const bloc = m.closest('[class*="st-key-rcsc_edit_"]');
+      const c = champ(m);
+      if (!bloc || !c) return;
+      const k = [...bloc.classList].find((x) => x.startsWith('st-key-rcsc_edit_'));
+      const pid = k ? k.split('_')[2] : null;
+      if (!pid) return;
+      if (window.getSelection) window.getSelection().removeAllRanges();
+      window.__rcscCorriger('corriger', c + ':' + pid + ':' + Date.now());
+    });
+  }
+}
+"""
+
+
+@st.cache_resource
+def _composant_double_clic():
+    return st.components.v2.component("rcsc_double_clic", js=_JS_DOUBLE_CLIC)
+
+
+@st.dialog("Fin de contrat")
+def _dialogue_contrat(j) -> None:
     info = contrat_manuel_info(j.playerId)
     imp = _contrat_impect((int(j.playerId),)).get(int(j.playerId))
-    with st.popover("", icon=":material/edit_calendar:", type="tertiary",
-                    help="Corriger la fin de contrat (date vue sur Transfermarkt, par exemple)"):
-        st.markdown("**Fin de contrat**")
-        st.caption(f"Impect : {imp:%d/%m/%Y}" if imp else "Impect : non renseignée")
-        if info:
-            st.caption(f"Corrigée à la main : {info['manuel']:%d/%m/%Y}"
-                       + (f" · {info['par']}" if info.get("par") else "")
-                       + (f", le {info['le']:%d/%m/%Y}" if pd.notna(info.get("le")) else ""))
-        _auj = pd.Timestamp.today().date()
-        val = (info or {}).get("manuel") or imp or _auj.replace(month=6, day=30)
-        d = st.date_input("Nouvelle date", value=val, format="DD/MM/YYYY", key=f"ct_date_{key}",
-                          min_value=_auj.replace(year=_auj.year - 3), max_value=_auj.replace(year=_auj.year + 10))
-        st.caption("La date corrigée tient tant qu'Impect renvoie sa date actuelle. Si Impect change "
-                   "de date, c'est la sienne qui reprend la main.")
-        c1, c2 = st.columns(2)
-        if c1.button("Enregistrer", key=f"ct_ok_{key}", type="primary", width="stretch"):
-            try:
-                contrat_enregistrer(j.playerId, d, imp)
-                st.toast(f"Contrat de {j.nom} : {d:%d/%m/%Y}", icon=":material/check:")
-                st.rerun()
-            except Exception as e:  # noqa: BLE001
-                st.error(f"Enregistrement impossible : {type(e).__name__}")
-        if info and c2.button("Revenir à Impect", key=f"ct_rz_{key}", width="stretch"):
-            try:
-                contrat_enregistrer(j.playerId, None, None)
-                st.toast(f"Contrat de {j.nom} : date Impect", icon=":material/undo:")
-                st.rerun()
-            except Exception as e:  # noqa: BLE001
-                st.error(f"Enregistrement impossible : {type(e).__name__}")
+    st.markdown(f"**{j.nom}**")
+    st.caption(f"Impect : {imp:%d/%m/%Y}" if imp else "Impect : non renseignée")
+    if info:
+        st.caption(f"Corrigée à la main : {info['manuel']:%d/%m/%Y}"
+                   + (f" · {info['par']}" if info.get("par") else "")
+                   + (f", le {info['le']:%d/%m/%Y}" if pd.notna(info.get("le")) else ""))
+    _auj = pd.Timestamp.today().date()
+    val = (info or {}).get("manuel") or imp or _auj.replace(month=6, day=30)
+    d = st.date_input("Nouvelle date", value=val, format="DD/MM/YYYY", key="ct_dlg_date",
+                      min_value=_auj.replace(year=_auj.year - 3), max_value=_auj.replace(year=_auj.year + 10))
+    st.caption("La date corrigée tient tant qu'Impect renvoie sa date actuelle. Si Impect change "
+               "de date, c'est la sienne qui reprend la main.")
+    c1, c2 = st.columns(2)
+    if c1.button("Enregistrer", key="ct_dlg_ok", type="primary", width="stretch"):
+        try:
+            contrat_enregistrer(j.playerId, d, imp)
+            st.toast(f"Contrat de {j.nom} : {d:%d/%m/%Y}", icon=":material/check:")
+            st.rerun()
+        except Exception as e:  # noqa: BLE001
+            st.error(f"Enregistrement impossible : {type(e).__name__}")
+    if info and c2.button("Revenir à Impect", key="ct_dlg_rz", width="stretch"):
+        try:
+            contrat_enregistrer(j.playerId, None, None)
+            st.toast(f"Contrat de {j.nom} : date Impect", icon=":material/undo:")
+            st.rerun()
+        except Exception as e:  # noqa: BLE001
+            st.error(f"Enregistrement impossible : {type(e).__name__}")
+
+
+@st.dialog("Taille")
+def _dialogue_taille(j) -> None:
+    info = taille_manuelle_info(j.playerId)
+    imp = _taille_impect((int(j.playerId),)).get(int(j.playerId))
+    st.markdown(f"**{j.nom}**")
+    st.caption(f"Impect : {imp} cm" if imp else "Impect : non renseignée")
+    if info:
+        st.caption(f"Corrigée à la main : {info['manuel']} cm"
+                   + (f" · {info['par']}" if info.get("par") else "")
+                   + (f", le {info['le']:%d/%m/%Y}" if pd.notna(info.get("le")) else ""))
+    val = (info or {}).get("manuel") or imp or 180
+    t = st.number_input("Nouvelle taille (cm)", min_value=140, max_value=215, value=int(val), step=1,
+                        key="tl_dlg_val")
+    st.caption("La taille corrigée tient tant qu'Impect renvoie sa taille actuelle. Si Impect change "
+               "de taille, c'est la sienne qui reprend la main.")
+    c1, c2 = st.columns(2)
+    if c1.button("Enregistrer", key="tl_dlg_ok", type="primary", width="stretch"):
+        try:
+            taille_enregistrer(j.playerId, t, imp)
+            st.toast(f"Taille de {j.nom} : {t} cm", icon=":material/check:")
+            st.rerun()
+        except Exception as e:  # noqa: BLE001
+            st.error(f"Enregistrement impossible : {type(e).__name__}")
+    if info and c2.button("Revenir à Impect", key="tl_dlg_rz", width="stretch"):
+        try:
+            taille_enregistrer(j.playerId, None, None)
+            st.toast(f"Taille de {j.nom} : taille Impect", icon=":material/undo:")
+            st.rerun()
+        except Exception as e:  # noqa: BLE001
+            st.error(f"Enregistrement impossible : {type(e).__name__}")
+
+
+def ecoute_double_clic() -> None:
+    """En bas de page : composant invisible ; un double-clic sur une case corrigeable ouvre sa fenetre."""
+    if not FICHES_EDITABLES:
+        return
+    try:
+        r = _composant_double_clic()(key="rcsc_double_clic", data={"aide": tr("Double-clic pour corriger")},
+                                     on_corriger_change=lambda: None)
+    except Exception:                       # noqa: BLE001 -- composant indisponible : rien a faire
+        return
+    v = getattr(r, "corriger", None)
+    if not v or not isinstance(v, str) or v.count(":") < 2:
+        return
+    champ, pid = v.split(":")[:2]
+    j = FICHES_EDITABLES.get(int(pid)) if pid.isdigit() else None
+    if j is None:
+        return
+    if champ == "contrat" and contrat_dispo():
+        _dialogue_contrat(j)
+    elif champ == "taille":
+        _dialogue_taille(j)
+
 
 
 # Fin de contrat : un calendrier, on choisit la plage de dates dans laquelle le
@@ -4905,8 +5106,6 @@ def carte_joueur(j, extra=None) -> None:
         if (_drap := html_drapeaux(j.playerId, grand=True)):        # 13/12/2026 : nationalites
             st.markdown(_drap, unsafe_allow_html=True, width="content")
         bouton_comparer(*cle, j.nom, key=f"fiche_{_cle_texte(cle)}", libelle=":material/compare_arrows: Comparer")
-        if contrat_dispo():
-            bouton_contrat(j, key=f"fiche_{_cle_texte(cle)}")      # 13/12/2026 : contrat corrigeable
     if j.position in POSTES_REGROUPES:
         st.caption(f":material/add: Fiche regroupée : {POSTES_REGROUPES[j.position]} additionnés (aucun des deux "
                    "n'atteint 400 minutes seul). Classée parmi les fiches du poste sans en faire partie ; "
@@ -5007,9 +5206,13 @@ def carte_joueur(j, extra=None) -> None:
                            else "Date corrigée à la main (Impect : non renseignée). " if _ct_man else
                            "Date de fin de contrat selon Impect. ")
                           + "Une date dépassée veut dire que la fiche n'est pas à jour ou que le joueur est "
-                            "libre : à vérifier. Bouton calendrier à côté du nom pour la corriger."))
+                            "libre : à vérifier. Double-clic sur la case pour la corriger."))
     _mets += [("Pied", j.pied_fort or "—", None, None),
-              ("Taille", n_(j.taille_cm, "{:.0f} cm"), None, None)]
+              ("Taille", n_(j.taille_cm, "{:.0f} cm"),
+               "corrigée à la main" if (_tl_man := taille_manuelle_info(j.playerId)) else None,
+               (f"Taille corrigée à la main (Impect : {_tl_man['impect']} cm). " if _tl_man and _tl_man["impect"]
+                else "Taille corrigée à la main. " if _tl_man else "Taille selon Impect. ")
+               + "Double-clic sur la case pour la corriger.")]
     # 09/12/2026 (Alex) : similarite au(x) joueur(s) de reference du poste (SIM_REF : une ou deux
     # references par poste), meme calcul que « Trouver des profils similaires ».
     for _pid_ref, _ref_nom, _, _ in refs_poste(arch):
@@ -5030,10 +5233,11 @@ def carte_joueur(j, extra=None) -> None:
     # monte a 9 metriques : sur une seule ligne, Streamlit tronque les libelles
     # ET les valeurs (« S… », « 72… », « MINU… ») des 1 400 px -- illisible.
     # st.columns(5) a chaque ligne garde aussi les colonnes alignees entre elles.
-    for _debut in range(0, len(_mets), 5):
-        _cols = st.columns(5)
-        for _col, (_lab, _val, _delta, _aide) in zip(_cols, _mets[_debut:_debut + 5]):
-            _col.metric(_lab, _val, _delta, delta_color="off", help=_aide)
+    with st.container(key=cle_edition(j, "fiche")):     # 13/12/2026 : contrat et taille au double-clic
+        for _debut in range(0, len(_mets), 5):
+            _cols = st.columns(5)
+            for _col, (_lab, _val, _delta, _aide) in zip(_cols, _mets[_debut:_debut + 5]):
+                _col.metric(_lab, _val, _delta, delta_color="off", help=_aide)
 
     st.markdown(
         f"**Score {n_(j.score_v8)}** = performance {n_(j.performance)} "
@@ -6350,8 +6554,6 @@ def fiche_resume(j, ctx: str, m=None) -> None:
                     st.markdown(_drap, unsafe_allow_html=True, width="content")
                 if not ctx.startswith("cmp"):
                     bouton_comparer(*cle, j.nom, key=f"{ctx}_{_cle_texte(cle)}")
-                if contrat_dispo() and not ctx.startswith("cmp"):
-                    bouton_contrat(j, key=f"res_{ctx}_{_cle_texte(cle)}")
             lieu = f"{j.club} · {j.competition}"
             if pd.notna(j.pays):
                 lieu += f" ({j.pays}" + (f", D{int(j.niveau)})" if pd.notna(j.niveau) else ")")
@@ -6372,16 +6574,18 @@ def fiche_resume(j, ctx: str, m=None) -> None:
             l1 = [("Âge", n_(j.age), None), ("Minutes", n_(j.minutes, "{:.0f}"), f"{n_(j.matchs, '{:.0f}')} matchs"),
                   ("Fin de contrat", (f"{_fin:%m/%Y}" if pd.notna(_fin) else "—")
                    + (" ✎" if contrat_manuel_info(j.playerId) else ""), None)]   # ✎ = corrigee a la main
-            l2 = [("Pied", j.pied_fort or "—", None), ("Taille", n_(j.taille_cm, "{:.0f} cm"), None)]
+            l2 = [("Pied", j.pied_fort or "—", None),
+                  ("Taille", n_(j.taille_cm, "{:.0f} cm") + (" ✎" if taille_manuelle_info(j.playerId) else ""), None)]
             # 12/12/2026 (Alex) : buts · passes dec. pour tous les postes (la progression est montee en tete).
             if "buts" in j.index and pd.notna(j.buts):
                 _bp = f"{int(j.buts)} · {int(j.passes_d) if pd.notna(j.passes_d) else 0}"
             else:
                 _bp = "—"
             l2.append(("Buts · passes déc.", _bp, None))
-            for ligne in (l1, l2):
-                for col, (lab, val, dl) in zip(st.columns(3), ligne):
-                    col.metric(lab, val, dl, delta_color="off")
+            with st.container(key=cle_edition(j, ctx)):     # 13/12/2026 : contrat et taille au double-clic
+                for ligne in (l1, l2):
+                    for col, (lab, val, dl) in zip(st.columns(3), ligne):
+                        col.metric(lab, val, dl, delta_color="off")
             with st.container(key=f"tri_infos_{ctx}_{cle[0]}"):
                 if prof := _profils_top(cle):
                     st.markdown(f"**Profils RCSC** : {prof}")
@@ -8791,3 +8995,7 @@ for nom_liste in ["exclus"]:
                     "Exporter la liste (Excel)", _xlsx, f"{nom_liste}.xlsx",
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     key=f"dlx_{nom_liste}", width="stretch")
+
+
+# 13/12/2026 (Alex) : double-clic sur « Fin de contrat » / « Taille » d'une fiche -> fenetre de correction
+ecoute_double_clic()
