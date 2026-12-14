@@ -9285,11 +9285,14 @@ def _accueil_listes() -> None:
 
 
 def _accueil_contrats() -> None:
-    st.markdown("##### " + tr("Contrats proches"))
-    st.caption(tr("Joueurs des listes « Suivi très intéressant » et « Suivi » dont le contrat finit dans "
-                  "les {n} mois.").format(n=ACCUEIL_MOIS_CONTRAT))
+    st.markdown("##### " + tr("Contrats proches de la fin"))
+    st.caption(tr("Contrat qui finit dans les {n} mois.").format(n=ACCUEIL_MOIS_CONTRAT))
+    # 14/12/2026 (Alex) : choix des listes, « Suivi très intéressant » seul par defaut
+    c1, c2 = st.columns(2)
+    voir = [c for c, col, defaut in zip(ACCUEIL_LISTES_CONTRAT, (c1, c2), (True, False))
+            if col.checkbox(tr(TRI_CATEGORIES[c][0]), value=defaut, key=f"acc_ctr_{c}")]
     t = tri_places()
-    t = t[t["categorie"].isin(ACCUEIL_LISTES_CONTRAT)]
+    t = t[t["categorie"].isin(voir)]
     d = _accueil_lignes(t[["playerId", "archetype", "categorie"]])
     if not d.empty:
         fin = pd.to_datetime(d["contrat_fin"], errors="coerce")

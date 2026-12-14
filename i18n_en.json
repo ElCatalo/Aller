@@ -1657,7 +1657,9 @@
 "LG": "LB",
 "DC": "CB",
 "LD": "RB",
-"GB": "GK"
+"GB": "GK",
+"Contrats proches de la fin": "Contracts ending soon",
+"Contrat qui finit dans les {n} mois.": "Contract ending within {n} months."
 },
 "f": [
 [
