@@ -1642,7 +1642,22 @@
 "Effectif Charleroi": "Charleroi squad",
 "Saison {s} : le joueur le plus utilisé à chaque poste. Postes les plus faibles : {f}.": "Season {s}: the most used player at each position. Weakest positions: {f}.",
 "Clique sur une ligne pour ouvrir la fiche.": "Click a row to open the profile.",
-"Bloc indisponible": "Block unavailable"
+"Bloc indisponible": "Block unavailable",
+"Exclure top 5 et MLS": "Exclude top 5 & MLS",
+"{n} affichés sur {t}": "{n} shown of {t}",
+"Afficher plus": "Show more",
+"Tout afficher": "Show all",
+"Réduire": "Collapse",
+"Saison {s} : le joueur le plus utilisé à chaque poste. Clique sur un nom pour ouvrir sa fiche.": "Season {s}: the most used player in each position. Click a name to open the profile.",
+"BU": "ST",
+"AG": "LW",
+"MO": "AM",
+"AD": "RW",
+"MC": "CM",
+"LG": "LB",
+"DC": "CB",
+"LD": "RB",
+"GB": "GK"
 },
 "f": [
 [

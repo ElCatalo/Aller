@@ -531,6 +531,9 @@ code,kbd{font-family:var(--mono);font-size:.82em;background:var(--surbrillance);
 [data-testid="stFormSubmitButton"]>button{background:var(--encre);color:var(--papier);border-color:var(--encre);font-weight:600;}
 [data-testid="stFormSubmitButton"]>button p,[data-testid="stFormSubmitButton"]>button div,[data-testid="stFormSubmitButton"]>button span{color:var(--papier)!important;}
 [data-testid="stFormSubmitButton"]>button:hover{background:var(--encre-2);border-color:var(--encre-2);}
+/* 14/12/2026 : bouton « Très intéressant » du tri = secondaire, etoile + bordure vertes */
+[class*="st-key-tri_btn_"][class*="_tres_interessant_"] button,[class*="st-key-sim_tri_"][class*="_tres_interessant_"] button{border-color:#1a9850!important;}
+[class*="st-key-tri_btn_"][class*="_tres_interessant_"] button span[data-testid="stIconMaterial"],[class*="st-key-sim_tri_"][class*="_tres_interessant_"] button span[data-testid="stIconMaterial"]{color:#1a9850!important;}
 .stButton>button[kind="primary"]:hover{background:var(--encre-2);border-color:var(--encre-2);color:var(--papier);}
 [data-testid="stSidebar"] .stButton>button{text-align:left;justify-content:flex-start;border:none;border-bottom:1px solid var(--trait);border-radius:0;padding:.4rem .15rem;font-size:.8rem;background:transparent;}
 [data-testid="stSidebar"] .stButton>button:hover{background:var(--surbrillance);border-bottom-color:var(--encre);}
@@ -563,7 +566,7 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 .rcsc-vide{font-family:var(--mono);color:var(--trait-fort);font-size:1.1rem;text-align:center;padding:.5rem 0 .7rem;line-height:1.3;}
 /* 09/12/2026 (V2) : equipe type sur un terrain dessine -- fond blanc, traits noirs fins, bandes de tonte
    a peine visibles ; rond et arcs a taille fixe (les lignes droites, elles, suivent la taille du bloc) */
-.st-key-terrain_rcsc{max-width:900px;margin:.4rem auto 0;padding:2.6rem 2.8rem;gap:2.1rem;border-radius:6px;background:url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"%3E%3Ccircle cx="50" cy="50" r="49" fill="none" stroke="%231a1a1a" stroke-width="1.05"/%3E%3Ccircle cx="50" cy="50" r="1.6" fill="%231a1a1a"/%3E%3C/svg%3E') center/160px 160px no-repeat,url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 34"%3E%3Cpath d="M1 1 A80 80 0 0 0 129 1" fill="none" stroke="%231a1a1a" stroke-width="1.6"/%3E%3C/svg%3E') center 15.7%/130px 34px no-repeat,url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 34"%3E%3Cpath d="M1 33 A80 80 0 0 1 129 33" fill="none" stroke="%231a1a1a" stroke-width="1.6"/%3E%3C/svg%3E') center 84.3%/130px 34px no-repeat,url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"%3E%3Cg stroke="%231a1a1a" stroke-width="0.18" fill="none"%3E%3Crect x="0.6" y="0.6" width="98.8" height="98.8"/%3E%3Cline x1="0.6" y1="50" x2="99.4" y2="50"/%3E%3Crect x="20.35" y="0.6" width="59.3" height="15.1"/%3E%3Crect x="36.5" y="0.6" width="27" height="5"/%3E%3Crect x="20.35" y="84.3" width="59.3" height="15.1"/%3E%3Crect x="36.5" y="94.4" width="27" height="5"/%3E%3C/g%3E%3C/svg%3E') center/100% 100% no-repeat,linear-gradient(#f6f6f4 50%,#fff 50%) 0 0/100% 20% repeat-y,#fff;--encre:#111;--encre-2:#3a3a3a;--encre-3:#777;color:#111;}
+.st-key-terrain_rcsc,.st-key-terrain_mini{max-width:900px;margin:.4rem auto 0;padding:2.6rem 2.8rem;gap:2.1rem;border-radius:6px;background:url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"%3E%3Ccircle cx="50" cy="50" r="49" fill="none" stroke="%231a1a1a" stroke-width="1.05"/%3E%3Ccircle cx="50" cy="50" r="1.6" fill="%231a1a1a"/%3E%3C/svg%3E') center/160px 160px no-repeat,url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 34"%3E%3Cpath d="M1 1 A80 80 0 0 0 129 1" fill="none" stroke="%231a1a1a" stroke-width="1.6"/%3E%3C/svg%3E') center 15.7%/130px 34px no-repeat,url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 34"%3E%3Cpath d="M1 33 A80 80 0 0 1 129 33" fill="none" stroke="%231a1a1a" stroke-width="1.6"/%3E%3C/svg%3E') center 84.3%/130px 34px no-repeat,url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"%3E%3Cg stroke="%231a1a1a" stroke-width="0.18" fill="none"%3E%3Crect x="0.6" y="0.6" width="98.8" height="98.8"/%3E%3Cline x1="0.6" y1="50" x2="99.4" y2="50"/%3E%3Crect x="20.35" y="0.6" width="59.3" height="15.1"/%3E%3Crect x="36.5" y="0.6" width="27" height="5"/%3E%3Crect x="20.35" y="84.3" width="59.3" height="15.1"/%3E%3Crect x="36.5" y="94.4" width="27" height="5"/%3E%3C/g%3E%3C/svg%3E') center/100% 100% no-repeat,linear-gradient(#f6f6f4 50%,#fff 50%) 0 0/100% 20% repeat-y,#fff;--encre:#111;--encre-2:#3a3a3a;--encre-3:#777;color:#111;}
 [class*="st-key-case_rcsc_"]{background:#fff;border:1px solid #1a1a1a!important;border-radius:6px;padding:.75rem .7rem .35rem!important;gap:.35rem;box-shadow:0 2px 6px rgba(0,0,0,.06);}
 .rcsc-carte{text-align:center;}
 .rcsc-carte .rcsc-case{margin:0 0 .45rem;}
@@ -4494,7 +4497,7 @@ def _resume_similaire(c, arch: str, cle_fiche: tuple) -> None:
     cols = st.columns([1.25, 0.9, 1, 1.15, 0.85, 1])
     for col, (code, (nom, picto, court)) in zip(cols, TRI_CATEGORIES.items()):
         if col.button(f"{picto} {tr(court)}", key=f"sim_tri_{ctx}_{code}_{pid}", width="stretch",
-                      type="primary" if code == "tres_interessant" else "secondary",
+                      type="secondary",
                       help=f"Envoyer dans « {tr(nom)} » ({arch})"):
             tri_classer(arch, pid, code, jr.nom, jr.club)
             st.session_state["_message_listes"] = f"{jr.nom} → {arch} · {tr(nom)}"
@@ -6810,7 +6813,7 @@ def _boutons_tri(j, ctx: str, fiche: bool = True) -> None:
     cols = st.columns([1.25, 0.9, 1, 1.15, 0.85, 0.85, 0.9, 1])
     for col, (code, (nom, picto, court)) in zip(cols, TRI_CATEGORIES.items()):
         if col.button(f"{picto} {tr(court)}", key=f"tri_btn_{ctx}_{code}_{int(j.playerId)}", width="stretch",
-                      type="primary" if code == "tres_interessant" else "secondary",
+                      type="secondary",
                       help=f"Envoyer dans « {tr(nom)} »"):
             tri_classer(archetype, j.playerId, code, j.nom, j.club)
             st.session_state["_message_listes"] = f"{j.nom} → {tr(nom)}"
@@ -9023,7 +9026,7 @@ def _accueil_lignes(paires: pd.DataFrame) -> pd.DataFrame:
     pids = sorted({int(p) for p in paires["playerId"]})
     d = requete(f"""SELECT playerId, archetype, nom, club, squadId, iterationId, position,
                round(score_percentile, 0) AS pct, round(age_years, 1) AS age,
-               minutes_jouees AS minutes, contrat_fin, saison
+               minutes_jouees AS minutes, contrat_fin, saison, competition, top5_europe
         FROM v_joueurs WHERE playerId IN ({','.join('?' * len(pids))})
         QUALIFY row_number() OVER (PARTITION BY playerId, archetype
                                    ORDER BY {FIN_SAISON_SQL} DESC, minutes_jouees DESC) = 1""",
@@ -9046,7 +9049,8 @@ def _teinte_pct(v) -> str:
     return f"background-color: rgba({r},{g},{b},0.35)"
 
 
-def _accueil_tableau(d: pd.DataFrame, colonnes: dict, formats: dict, cle: str) -> None:
+def _accueil_tableau(d: pd.DataFrame, colonnes: dict, formats: dict, cle: str,
+                     hauteur: int | str = "auto") -> None:
     """Tableau cliquable -> fiche complete. Cle tournante : au retour de la fiche,
     l'ancienne selection ne rouvre pas la fiche."""
     tour = st.session_state.get("_acc_tour", 0)
@@ -9057,7 +9061,7 @@ def _accueil_tableau(d: pd.DataFrame, colonnes: dict, formats: dict, cle: str) -
     for c in ("pct", "pct_q"):
         if c in colonnes:
             sty = sty.map(_teinte_pct, subset=[c])
-    ev = st.dataframe(sty, hide_index=True, width="stretch", key=f"{cle}_{tour}",
+    ev = st.dataframe(sty, hide_index=True, width="stretch", key=f"{cle}_{tour}", height=hauteur,
                       on_select="rerun", selection_mode="single-row", column_config=colonnes)
     lignes = ev.selection["rows"] if ev and "rows" in ev.selection else []
     if lignes:
@@ -9114,6 +9118,25 @@ def _accueil_raccourcis() -> None:
                    on_click=_aller, args=(ong, sous))
 
 
+ACCUEIL_ALERTES_PAS = 25          # « Afficher plus » ajoute 25 lignes
+ACCUEIL_ALERTES_DEBUT = 15
+
+
+def _hauteur_tableau(n: int, maxi: int = 760) -> int:
+    """Hauteur d'un st.dataframe montrant n lignes (35 px par ligne + en-tete), plafonnee."""
+    return min(maxi, 35 * (n + 1) + 3)
+
+
+def _clubs_top5() -> set:
+    d = requete("""SELECT DISTINCT squadId FROM v_joueurs WHERE top5_europe
+                   AND saison = (SELECT max(saison) FROM v_joueurs WHERE top5_europe)""")
+    return {int(x) for x in pd.to_numeric(d["squadId"], errors="coerce").dropna()}
+
+
+def _alertes_n(v) -> None:
+    st.session_state["acc_alertes_n"] = v
+
+
 def _accueil_alertes() -> None:
     if MON is None:
         st.markdown("##### " + tr("Alertes du jour"))
@@ -9124,22 +9147,82 @@ def _accueil_alertes() -> None:
     paires = [(i, a) for a in ARCHETYPES for i in _alerte_400_mon(a, jours, MINUTES_ALERTE)
               if i not in classes]
     d = _accueil_lignes(pd.DataFrame(paires, columns=["playerId", "archetype"]))
+    # 14/12/2026 (Alex) : par defaut, pas de joueurs du top 5 (clubs du top 5 compris, en coupe aussi)
+    # ni de MLS -- meme regle que le filtre « Exclure top 5 » du scouting.
+    st.session_state.setdefault("acc_excl_top5", True)
+    if st.session_state["acc_excl_top5"] and not d.empty:
+        top5 = _clubs_top5()
+        sq = pd.to_numeric(d["squadId"], errors="coerce")
+        d = d[~d["top5_europe"].fillna(False).astype(bool) & ~sq.isin(top5)
+              & (d["competition"] != "Major League Soccer")]
     st.markdown("##### " + tr("Alertes du jour") + (f" · {len(d)}" if not d.empty else ""))
     st.caption(tr("Pas encore triés : le total de la saison à leur poste a franchi {m} minutes sur les "
                   "{j} derniers jours.").format(m=MINUTES_ALERTE, j=jours))
+    st.toggle(tr("Exclure top 5 et MLS"), key="acc_excl_top5")
     if d.empty:
         st.caption(tr("Aucune nouvelle alerte."))
         return
     compte = d["archetype"].value_counts()
     st.caption(" · ".join(f"{a} {int(compte[a])}" for a in ARCHETYPES if a in compte))
-    d = d.assign(poste=d["archetype"].map(_poste)).sort_values("pct", ascending=False).head(15)
-    _accueil_tableau(d, {"blason": st.column_config.ImageColumn("", width=30),
-                         "nom": _col("Joueur"), "poste": _col("Poste"), "club": _col("Club"),
-                         "age": _col("Âge"), "minutes": _col("Min."), "pct": _col("Score pct")},
-                     {"age": "{:.1f}", "minutes": "{:.0f}", "pct": "{:.0f}"}, "acc_alertes")
+    n = int(st.session_state.get("acc_alertes_n", ACCUEIL_ALERTES_DEBUT))
+    d = d.assign(poste=d["archetype"].map(_poste)).sort_values("pct", ascending=False)
+    vue = d.head(n)
+    _accueil_tableau(vue, {"blason": st.column_config.ImageColumn("", width=30),
+                           "nom": _col("Joueur"), "poste": _col("Poste"), "club": _col("Club"),
+                           "age": _col("Âge"), "minutes": _col("Min."), "pct": _col("Score pct")},
+                     {"age": "{:.1f}", "minutes": "{:.0f}", "pct": "{:.0f}"}, "acc_alertes",
+                     hauteur=_hauteur_tableau(len(vue)))
+    # 14/12/2026 (Alex) : creuser au-dela des 15 premiers
+    b1, b2, b3 = st.columns([1, 1, 1])
+    b1.caption(tr("{n} affichés sur {t}").format(n=len(vue), t=len(d)))
+    if len(vue) < len(d):
+        b2.button(tr("Afficher plus"), icon=":material/expand_more:", key="acc_al_plus", width="stretch",
+                  on_click=_alertes_n, args=(n + ACCUEIL_ALERTES_PAS,))
+        b3.button(tr("Tout afficher"), icon=":material/unfold_more:", key="acc_al_tout", width="stretch",
+                  on_click=_alertes_n, args=(len(d),))
+    elif n > ACCUEIL_ALERTES_DEBUT:
+        b3.button(tr("Réduire"), icon=":material/expand_less:", key="acc_al_moins", width="stretch",
+                  on_click=_alertes_n, args=(ACCUEIL_ALERTES_DEBUT,))
+
+
+# 14/12/2026 (Alex) : etat des listes en tableau illustre (pictogrammes des listes, badges de poste)
+TRI_COULEURS = {"tres_interessant": "26,152,80", "suivi": "44,127,184", "trop_cher": "184,134,11",
+                "pas_assez_fort": "215,48,39", "neutre": "120,120,120"}
+_CSS_LISTES = """<style>
+.acc-ms{font-family:'Material Symbols Rounded';font-weight:normal;font-style:normal;font-size:1.15rem;
+  line-height:1;letter-spacing:normal;text-transform:none;display:inline-block;white-space:nowrap;
+  -webkit-font-feature-settings:'liga';font-feature-settings:'liga';vertical-align:-.2em;}
+table.acc-listes{width:100%;border-collapse:separate;border-spacing:0;font-size:.82rem;margin:.2rem 0 .6rem;}
+table.acc-listes th{font-family:var(--mono);font-size:.6rem;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--encre-3);font-weight:600;text-align:center;padding:.3rem .2rem .45rem;border-bottom:1px solid #1a1a1a;
+  vertical-align:bottom;line-height:1.3;}
+table.acc-listes th:first-child{text-align:left;}
+table.acc-listes td{padding:.32rem .2rem;border-bottom:1px solid #ececec;text-align:center;}
+table.acc-listes tr:hover td{background:#fafafa;}
+table.acc-listes td.acc-p{text-align:left;white-space:nowrap;}
+table.acc-listes tfoot td{border-top:1px solid #1a1a1a;border-bottom:0;font-weight:700;}
+.acc-badge{display:inline-block;min-width:2.4em;text-align:center;font-family:var(--mono);font-size:.64rem;
+  font-weight:700;letter-spacing:.06em;background:#111;color:#fff;border-radius:3px;padding:.12rem .3rem;margin-right:.45rem;}
+.acc-n{display:inline-block;min-width:1.9em;border-radius:10px;padding:.08rem .4rem;font-weight:700;}
+.acc-zero{color:#c8c8c8;}
+.acc-tot{display:flex;align-items:center;gap:.4rem;justify-content:flex-end;}
+.acc-bar{height:5px;background:#111;border-radius:3px;}
+.acc-mvt{display:flex;align-items:center;gap:.55rem;padding:.38rem 0;border-bottom:1px solid #ececec;font-size:.82rem;}
+.acc-mvt .acc-ms{font-size:1.25rem;}
+.acc-mvt .acc-qui{margin-left:auto;color:var(--encre-3);font-family:var(--mono);font-size:.66rem;white-space:nowrap;}
+.acc-mvt .acc-liste{color:var(--encre-2);}
+</style>"""
+
+
+def _ico_cat(c: str, taille: str = "") -> str:
+    ico = TRI_CATEGORIES.get(c, ("", ":material/label:", ""))[1]
+    nom = ico.removeprefix(":material/").removesuffix(":")
+    st_ = f"color:rgb({TRI_COULEURS.get(c, '17,17,17')});" + (f"font-size:{taille};" if taille else "")
+    return f"<span class='acc-ms' style='{st_}'>{nom}</span>"
 
 
 def _accueil_listes() -> None:
+    import html as _h
     st.markdown("##### " + tr("État des listes"))
     t = tri_places()
     if t.empty:
@@ -9147,20 +9230,44 @@ def _accueil_listes() -> None:
         return
     postes = [a for a in ARCHETYPES] + sorted(set(t["archetype"].dropna()) - set(ARCHETYPES))
     cats = list(TRI_CATEGORIES)
-    piv = (pd.crosstab(t["archetype"], t["categorie"])
-             .reindex(index=postes, columns=cats, fill_value=0))
-    piv["Total"] = piv.sum(axis=1)
-    piv.index = [_poste(a) for a in piv.index]
-    piv.columns = [tr(TRI_CATEGORIES[c][2]) if c in TRI_CATEGORIES else tr(c) for c in piv.columns]
-    st.dataframe(piv, width="stretch")
+    piv = (pd.crosstab(t["archetype"], t["categorie"]).reindex(index=postes, columns=cats, fill_value=0))
+    tot = piv.sum(axis=1)
+    maxi = {c: max(1, int(piv[c].max())) for c in cats}
+    tmax = max(1, int(tot.max()))
+    tete = "".join(f"<th title='{_h.escape(tr(TRI_CATEGORIES[c][0]))}'>{_ico_cat(c)}<br>"
+                   f"{_h.escape(tr(TRI_CATEGORIES[c][2]))}</th>" for c in cats)
+    lignes = []
+    for a in postes:
+        cases = []
+        for c in cats:
+            v = int(piv.at[a, c])
+            if v:
+                alpha = 0.12 + 0.38 * v / maxi[c]
+                cases.append(f"<td><span class='acc-n' style='background:rgba({TRI_COULEURS[c]},{alpha:.2f})'>"
+                             f"{v}</span></td>")
+            else:
+                cases.append("<td><span class='acc-zero'>·</span></td>")
+        larg = round(46 * int(tot[a]) / tmax)
+        lignes.append(f"<tr><td class='acc-p'><span class='acc-badge'>{_h.escape(a)}</span>"
+                      f"{_h.escape(_poste(a))}</td>{''.join(cases)}"
+                      f"<td><div class='acc-tot'><div class='acc-bar' style='width:{larg}px'></div>"
+                      f"<b>{int(tot[a])}</b></div></td></tr>")
+    pied = "".join(f"<td>{int(piv[c].sum())}</td>" for c in cats)
+    st.markdown(_CSS_LISTES + "<table class='acc-listes'><thead><tr><th>" + _h.escape(tr("Poste")) + "</th>"
+                + tete + "<th>" + _h.escape(tr("Total")) + "</th></tr></thead><tbody>" + "".join(lignes)
+                + "</tbody><tfoot><tr><td class='acc-p'>" + _h.escape(tr("Total")) + "</td>" + pied
+                + f"<td>{int(tot.sum())}</td></tr></tfoot></table>", unsafe_allow_html=True)
     st.markdown("###### " + tr("Derniers mouvements"))
-    t = t.assign(_le=pd.to_datetime(t["modifie_le"], errors="coerce")).sort_values("_le", ascending=False)
-    der = pd.DataFrame({
-        tr("Joueur"): t["nom"], tr("Poste"): t["archetype"].map(_poste),
-        tr("Liste"): t["categorie"].map(lambda c: tr(TRI_CATEGORIES[c][2]) if c in TRI_CATEGORIES else c),
-        tr("Par"): t["modifie_par"].fillna(""),
-        tr("Le"): t["_le"].dt.strftime("%d/%m %H:%M").fillna("")}).head(6)
-    st.dataframe(der, hide_index=True, width="stretch")
+    t = t.assign(_le=pd.to_datetime(t["modifie_le"], errors="coerce")).sort_values("_le", ascending=False).head(6)
+    mvts = []
+    for r in t.itertuples():
+        liste = tr(TRI_CATEGORIES[r.categorie][2]) if r.categorie in TRI_CATEGORIES else str(r.categorie)
+        quand = r._le.strftime("%d/%m %H:%M") if pd.notna(r._le) else ""
+        par = str(r.modifie_par) if pd.notna(r.modifie_par) and str(r.modifie_par) else ""
+        mvts.append(f"<div class='acc-mvt'>{_ico_cat(r.categorie)}<span class='acc-badge'>{_h.escape(str(r.archetype))}"
+                    f"</span><b>{_h.escape(str(r.nom))}</b><span class='acc-liste'>→ {_h.escape(liste)}</span>"
+                    f"<span class='acc-qui'>{_h.escape(par)}{' · ' if par and quand else ''}{quand}</span></div>")
+    st.markdown("".join(mvts), unsafe_allow_html=True)
 
 
 def _accueil_contrats() -> None:
@@ -9186,26 +9293,73 @@ def _accueil_contrats() -> None:
                      {"pct": "{:.0f}"}, "acc_contrats")
 
 
+# 14/12/2026 (Alex) : effectif = terrain 4-2-3-1 miniature, comme l'equipe type de l'onglet
+# Sporting de Charleroi, en cases legeres (poste, nom cliquable -> fiche, score, minutes).
+MINI_ABR = {"Buteur": "BU", "Ailier gauche": "AG", "Meneur": "MO", "Ailier droit": "AD",
+            "Milieu central": "MC", "Latéral gauche": "LG", "Défenseur central": "DC",
+            "Latéral droit": "LD", "Gardien": "GB"}
+_CSS_MINI = """<style>
+.st-key-terrain_mini{max-width:640px;padding:1.1rem .9rem!important;gap:.75rem!important;
+  background-size:90px 90px,auto,auto,auto!important;}
+[class*="st-key-case_rcsc_mini_"]{padding:.35rem .25rem .25rem!important;gap:.05rem!important;}
+[class*="st-key-case_rcsc_mini_"] .stButton>button{padding:0 .1rem!important;}
+[class*="st-key-case_rcsc_mini_"] .stButton>button p{font-family:inherit!important;font-size:.76rem!important;
+  letter-spacing:0!important;text-transform:none!important;font-weight:700;border-bottom:0!important;
+  line-height:1.2;white-space:normal;}
+[class*="st-key-case_rcsc_mini_"] .stButton>button:hover p{text-decoration:underline;}
+.mini-case{font-family:var(--mono);font-size:.56rem;letter-spacing:.1em;color:var(--encre-3);font-weight:600;
+  text-align:center;}
+.mini-meta{font-family:var(--mono);font-size:.6rem;color:var(--encre-2);text-align:center;line-height:1.3;}
+.mini-vide{font-family:var(--mono);color:#bbb;text-align:center;font-size:.9rem;}
+</style>"""
+
+
+def _mini_case(col, titre: str, j, num: int) -> None:
+    _k = MINI_ABR.get(titre, "X") + (f"_{num}" if num else "")
+    with col.container(border=True, key=f"case_rcsc_mini_{_k}"):
+        st.markdown(f"<div class='mini-case' title='{tr(titre)}'>{tr(MINI_ABR.get(titre, titre))}</div>",
+                    unsafe_allow_html=True)
+        if j is None:
+            st.markdown("<div class='mini-vide'>—</div>", unsafe_allow_html=True)
+            return
+        if st.button(str(j.nom), key=f"acc_mini_{_k}_{int(j.playerId)}", type="tertiary", width="stretch",
+                     help=f"{j.archetypes} · {tr('Fiche →')}"):
+            ouvrir_fiche(j.playerId, j.squadId, j.iterationId, j.position, j.archetype)
+        st.markdown(f"<div class='mini-meta'>{COURT} <b>{n_(j.score, '{:.0f}')}</b> · "
+                    f"{j.minutes:,.0f}'</div>".replace(",", " "), unsafe_allow_html=True)
+
+
 def _accueil_effectif() -> None:
     st.markdown("##### " + tr("Effectif Charleroi"))
-    d = requete(f"""SELECT playerId, archetype, nom, squadId, iterationId, position, saison,
-               round(score_percentile, 0) AS pct, round(qualite_percentile, 0) AS pct_q,
-               minutes_jouees AS minutes, round(age_years, 1) AS age
-        FROM v_joueurs WHERE squadId = ?
-          AND {FIN_SAISON_SQL} = (SELECT max({FIN_SAISON_SQL}) FROM v_joueurs WHERE squadId = ?)
-        QUALIFY row_number() OVER (PARTITION BY archetype ORDER BY minutes_jouees DESC) = 1""",
-                (RCSC_SQUAD_ID, RCSC_SQUAD_ID))
-    if d.empty:
+    s = requete(f"""SELECT saison FROM v_joueurs WHERE squadId = ?
+                    ORDER BY {FIN_SAISON_SQL} DESC LIMIT 1""", (RCSC_SQUAD_ID,))
+    if s.empty:
         st.caption(tr("Aucun joueur du RSC Charleroi dans cette base."))
         return
-    ordre = {a: i for i, a in enumerate(ARCHETYPES)}
-    d = d.assign(_o=d["archetype"].map(ordre).fillna(99), poste=d["archetype"].map(_poste)).sort_values("_o")
-    faibles = d.dropna(subset=["pct"]).nsmallest(2, "pct")
-    st.caption(tr("Saison {s} : le joueur le plus utilisé à chaque poste. Postes les plus faibles : {f}.").format(
-        s=d["saison"].iloc[0], f=", ".join(f"{p} ({v:.0f})" for p, v in zip(faibles["poste"], faibles["pct"]))))
-    _accueil_tableau(d, {"poste": _col("Poste"), "nom": _col("Joueur"), "age": _col("Âge"),
-                         "minutes": _col("Min."), "pct": _col("Score pct"), "pct_q": _col("Qualité pct")},
-                     {"age": "{:.1f}", "minutes": "{:.0f}", "pct": "{:.0f}", "pct_q": "{:.0f}"}, "acc_effectif")
+    saison = str(s.iloc[0]["saison"])
+    eff = effectif_rcsc(saison)
+    if eff.empty:
+        st.caption(tr("Aucun joueur du RSC Charleroi dans cette base."))
+        return
+    st.caption(tr("Saison {s} : le joueur le plus utilisé à chaque poste. Clique sur un nom pour ouvrir "
+                  "sa fiche.").format(s=saison))
+    st.markdown(_CSS_MINI, unsafe_allow_html=True)
+    with st.container(key="terrain_mini"):
+        pris: set = set()
+        for _ligne, cases in FORMATION_4231:
+            largeurs = [1] * sum(p for _t, _p, p in cases)
+            marge = max(0, (4 - len(largeurs)) / 2)
+            cols = st.columns(([marge] if marge else []) + largeurs + ([marge] if marge else []), gap="small")
+            i = 1 if marge else 0
+            for titre, poste, places in cases:
+                cand = eff[(eff["position"] == poste) & (~eff["playerId"].isin(pris))]
+                for k in range(places):
+                    j = None
+                    if len(cand) > k:
+                        j = cand.iloc[k]
+                        pris.add(int(j.playerId))
+                    _mini_case(cols[i], titre, j, 0 if places == 1 else k + 1)
+                    i += 1
 
 
 def _bloc_sur(f) -> None:
