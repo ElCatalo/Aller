@@ -566,7 +566,7 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 .rcsc-vide{font-family:var(--mono);color:var(--trait-fort);font-size:1.1rem;text-align:center;padding:.5rem 0 .7rem;line-height:1.3;}
 /* 09/12/2026 (V2) : equipe type sur un terrain dessine -- fond blanc, traits noirs fins, bandes de tonte
    a peine visibles ; rond et arcs a taille fixe (les lignes droites, elles, suivent la taille du bloc) */
-.st-key-terrain_rcsc,.st-key-terrain_mini{max-width:900px;margin:.4rem auto 0;padding:2.6rem 2.8rem;gap:2.1rem;border-radius:6px;background:url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"%3E%3Ccircle cx="50" cy="50" r="49" fill="none" stroke="%231a1a1a" stroke-width="1.05"/%3E%3Ccircle cx="50" cy="50" r="1.6" fill="%231a1a1a"/%3E%3C/svg%3E') center/160px 160px no-repeat,url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 34"%3E%3Cpath d="M1 1 A80 80 0 0 0 129 1" fill="none" stroke="%231a1a1a" stroke-width="1.6"/%3E%3C/svg%3E') center 15.7%/130px 34px no-repeat,url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 34"%3E%3Cpath d="M1 33 A80 80 0 0 1 129 33" fill="none" stroke="%231a1a1a" stroke-width="1.6"/%3E%3C/svg%3E') center 84.3%/130px 34px no-repeat,url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"%3E%3Cg stroke="%231a1a1a" stroke-width="0.18" fill="none"%3E%3Crect x="0.6" y="0.6" width="98.8" height="98.8"/%3E%3Cline x1="0.6" y1="50" x2="99.4" y2="50"/%3E%3Crect x="20.35" y="0.6" width="59.3" height="15.1"/%3E%3Crect x="36.5" y="0.6" width="27" height="5"/%3E%3Crect x="20.35" y="84.3" width="59.3" height="15.1"/%3E%3Crect x="36.5" y="94.4" width="27" height="5"/%3E%3C/g%3E%3C/svg%3E') center/100% 100% no-repeat,linear-gradient(#f6f6f4 50%,#fff 50%) 0 0/100% 20% repeat-y,#fff;--encre:#111;--encre-2:#3a3a3a;--encre-3:#777;color:#111;}
+.st-key-terrain_rcsc{max-width:900px;margin:.4rem auto 0;padding:2.6rem 2.8rem;gap:2.1rem;border-radius:6px;background:url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"%3E%3Ccircle cx="50" cy="50" r="49" fill="none" stroke="%231a1a1a" stroke-width="1.05"/%3E%3Ccircle cx="50" cy="50" r="1.6" fill="%231a1a1a"/%3E%3C/svg%3E') center/160px 160px no-repeat,url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 34"%3E%3Cpath d="M1 1 A80 80 0 0 0 129 1" fill="none" stroke="%231a1a1a" stroke-width="1.6"/%3E%3C/svg%3E') center 15.7%/130px 34px no-repeat,url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 34"%3E%3Cpath d="M1 33 A80 80 0 0 1 129 33" fill="none" stroke="%231a1a1a" stroke-width="1.6"/%3E%3C/svg%3E') center 84.3%/130px 34px no-repeat,url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"%3E%3Cg stroke="%231a1a1a" stroke-width="0.18" fill="none"%3E%3Crect x="0.6" y="0.6" width="98.8" height="98.8"/%3E%3Cline x1="0.6" y1="50" x2="99.4" y2="50"/%3E%3Crect x="20.35" y="0.6" width="59.3" height="15.1"/%3E%3Crect x="36.5" y="0.6" width="27" height="5"/%3E%3Crect x="20.35" y="84.3" width="59.3" height="15.1"/%3E%3Crect x="36.5" y="94.4" width="27" height="5"/%3E%3C/g%3E%3C/svg%3E') center/100% 100% no-repeat,linear-gradient(#f6f6f4 50%,#fff 50%) 0 0/100% 20% repeat-y,#fff;--encre:#111;--encre-2:#3a3a3a;--encre-3:#777;color:#111;}
 [class*="st-key-case_rcsc_"]{background:#fff;border:1px solid #1a1a1a!important;border-radius:6px;padding:.75rem .7rem .35rem!important;gap:.35rem;box-shadow:0 2px 6px rgba(0,0,0,.06);}
 .rcsc-carte{text-align:center;}
 .rcsc-carte .rcsc-case{margin:0 0 .45rem;}
@@ -9293,40 +9293,45 @@ def _accueil_contrats() -> None:
                      {"pct": "{:.0f}"}, "acc_contrats")
 
 
-# 14/12/2026 (Alex) : effectif = terrain 4-2-3-1 miniature, comme l'equipe type de l'onglet
-# Sporting de Charleroi, en cases legeres (poste, nom cliquable -> fiche, score, minutes).
+# 14/12/2026 (Alex) : effectif = terrain 4-2-3-1 miniature (V2b : dessin propre a la miniature,
+# cases compactes « poste · score » + nom cliquable -> fiche ; minutes et archetype en infobulle).
 MINI_ABR = {"Buteur": "BU", "Ailier gauche": "AG", "Meneur": "MO", "Ailier droit": "AD",
             "Milieu central": "MC", "Latéral gauche": "LG", "Défenseur central": "DC",
             "Latéral droit": "LD", "Gardien": "GB"}
 _CSS_MINI = """<style>
-.st-key-terrain_mini{max-width:640px;padding:1.1rem .9rem!important;gap:.75rem!important;
-  background-size:90px 90px,auto,auto,auto!important;}
-[class*="st-key-case_rcsc_mini_"]{padding:.35rem .25rem .25rem!important;gap:.05rem!important;}
-[class*="st-key-case_rcsc_mini_"] .stButton>button{padding:0 .1rem!important;}
-[class*="st-key-case_rcsc_mini_"] .stButton>button p{font-family:inherit!important;font-size:.76rem!important;
-  letter-spacing:0!important;text-transform:none!important;font-weight:700;border-bottom:0!important;
-  line-height:1.2;white-space:normal;}
-[class*="st-key-case_rcsc_mini_"] .stButton>button:hover p{text-decoration:underline;}
-.mini-case{font-family:var(--mono);font-size:.56rem;letter-spacing:.1em;color:var(--encre-3);font-weight:600;
-  text-align:center;}
-.mini-meta{font-family:var(--mono);font-size:.6rem;color:var(--encre-2);text-align:center;line-height:1.3;}
-.mini-vide{font-family:var(--mono);color:#bbb;text-align:center;font-size:.9rem;}
-</style>"""
+.st-key-terrain_mini{max-width:600px;margin:.2rem auto 0;padding:1rem .7rem;gap:.9rem;border-radius:6px;
+  background:#fff url("__SVG__") center/100% 100% no-repeat;}
+[class*="st-key-mini_case_"]{background:#fff;border:1px solid #1a1a1a;border-radius:5px;padding:.22rem .25rem .18rem;
+  gap:0;box-shadow:0 1px 4px rgba(0,0,0,.07);transition:transform .15s ease,box-shadow .15s ease;}
+[class*="st-key-mini_case_"]:hover{transform:translateY(-1px);box-shadow:0 4px 10px rgba(0,0,0,.1);}
+[class*="st-key-mini_case_"] [data-testid="stElementContainer"]{width:100%;}
+[class*="st-key-mini_case_"] .stMarkdown p,[class*="st-key-mini_case_"] [data-testid="stMarkdownContainer"]{margin:0;}
+[class*="st-key-mini_case_"] .stButton>button{border:0!important;background:transparent!important;box-shadow:none!important;
+  min-height:0!important;padding:0 .1rem!important;width:100%;}
+[class*="st-key-mini_case_"] .stButton>button p{font-size:.74rem!important;font-weight:700;line-height:1.15;color:#111;
+  white-space:normal;text-align:center;}
+[class*="st-key-mini_case_"] .stButton>button:hover p{text-decoration:underline;}
+.mini-case{font-family:var(--mono);font-size:.55rem;letter-spacing:.08em;color:var(--encre-3);font-weight:600;
+  text-align:center;line-height:1.3;}
+.mini-case b{color:#111;}
+.mini-vide{font-family:var(--mono);color:#bbb;text-align:center;font-size:.8rem;line-height:1.2;}
+</style>""".replace("__SVG__", "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 68 105' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23b5b5b5' stroke-width='1' vector-effect='non-scaling-stroke'%3E%3Crect x='1' y='1' width='66' height='103' vector-effect='non-scaling-stroke'/%3E%3Cline x1='1' y1='52.5' x2='67' y2='52.5' vector-effect='non-scaling-stroke'/%3E%3Cellipse cx='34' cy='52.5' rx='9.15' ry='7' vector-effect='non-scaling-stroke'/%3E%3Crect x='14' y='1' width='40' height='16.5' vector-effect='non-scaling-stroke'/%3E%3Crect x='14' y='87.5' width='40' height='16.5' vector-effect='non-scaling-stroke'/%3E%3Crect x='25' y='1' width='18' height='5.5' vector-effect='non-scaling-stroke'/%3E%3Crect x='25' y='98.5' width='18' height='5.5' vector-effect='non-scaling-stroke'/%3E%3C/g%3E%3C/svg%3E")
 
 
 def _mini_case(col, titre: str, j, num: int) -> None:
     _k = MINI_ABR.get(titre, "X") + (f"_{num}" if num else "")
-    with col.container(border=True, key=f"case_rcsc_mini_{_k}"):
-        st.markdown(f"<div class='mini-case' title='{tr(titre)}'>{tr(MINI_ABR.get(titre, titre))}</div>",
-                    unsafe_allow_html=True)
+    with col.container(key=f"mini_case_{_k}"):
+        abr = tr(MINI_ABR.get(titre, titre))
         if j is None:
-            st.markdown("<div class='mini-vide'>—</div>", unsafe_allow_html=True)
+            st.markdown(f"<div class='mini-case' title='{tr(titre)}'>{abr}</div><div class='mini-vide'>—</div>",
+                        unsafe_allow_html=True)
             return
+        st.markdown(f"<div class='mini-case' title='{tr(titre)}'>{abr} · <b>{n_(j.score, '{:.0f}')}</b></div>",
+                    unsafe_allow_html=True)
         if st.button(str(j.nom), key=f"acc_mini_{_k}_{int(j.playerId)}", type="tertiary", width="stretch",
-                     help=f"{j.archetypes} · {tr('Fiche →')}"):
+                     help=f"{j.archetypes} · {COURT} {n_(j.score, '{:.1f}')} · "
+                          f"{j.minutes:,.0f} min".replace(",", " ")):
             ouvrir_fiche(j.playerId, j.squadId, j.iterationId, j.position, j.archetype)
-        st.markdown(f"<div class='mini-meta'>{COURT} <b>{n_(j.score, '{:.0f}')}</b> · "
-                    f"{j.minutes:,.0f}'</div>".replace(",", " "), unsafe_allow_html=True)
 
 
 def _accueil_effectif() -> None:
@@ -9377,15 +9382,13 @@ def vue_accueil() -> None:
     _bloc_sur(_accueil_donnees)
     _bloc_sur(_accueil_raccourcis)
     st.caption(":material/touch_app: " + tr("Clique sur une ligne pour ouvrir la fiche."))
+    # 14/12/2026 (Alex) : deux colonnes independantes -- plus de trous entre blocs de hauteurs differentes
     g, d = st.columns(2, gap="large")
     with g:
         _bloc_sur(_accueil_alertes)
-    with d:
-        _bloc_sur(_accueil_listes)
-    g, d = st.columns(2, gap="large")
-    with g:
         _bloc_sur(_accueil_contrats)
     with d:
+        _bloc_sur(_accueil_listes)
         _bloc_sur(_accueil_effectif)
 
 
