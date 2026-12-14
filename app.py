@@ -7327,6 +7327,22 @@ def vue_listes() -> None:
                     _v = vivant[vivant["playerId"] == r["playerId"]]
                     if not _v.empty:
                         fiche_resume(_v.iloc[0], f"liste_{code}")
+            elif len(sel) > 1 and not vivant.empty:
+                # 14/12/2026 (Alex) : plusieurs lignes cochees -> leurs fiches resume l'une sous l'autre.
+                _rs = [df.iloc[i] for i in sel]
+                _vs = [vivant[vivant["playerId"] == r_["playerId"]] for r_ in _rs]
+                _vs = [v_.iloc[0] for v_ in _vs if not v_.empty]
+                c_a, c_b = st.columns([3, 1], vertical_alignment="center")
+                c_a.markdown(f"##### {len(_vs)} " + tr("fiches côte à côte"))
+                _cles = [(int(v_.playerId), int(v_.squadId), int(v_.iterationId), v_.position, v_.archetype_courant)
+                         for v_ in _vs if pd.notna(v_.squadId)][:CMP_MAX]
+                if c_b.button(":material/compare_arrows: " + tr("Tableau comparatif"), key=f"tri_cmp_{arch}_{code}",
+                              width="stretch", disabled=len(_cles) < 2,
+                              help=tr("Vue Comparer : tableau face à face (5 joueurs au plus).")):
+                    st.query_params["comparer"] = "|".join(_cle_texte(c_) for c_ in _cles)
+                    st.rerun()
+                for v_ in _vs:
+                    fiche_resume(v_, f"liste_{code}_multi")
             else:
                 st.caption("Coche des lignes (✓) pour les déplacer ; une seule ligne pour ouvrir sa fiche ou la "
                            "noter. Feux : clique une case 🟢🟠🔴 pour la remplir ; enregistré pour tous les comptes, "

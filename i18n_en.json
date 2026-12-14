@@ -1659,7 +1659,10 @@
 "LD": "RB",
 "GB": "GK",
 "Contrats proches de la fin": "Contracts ending soon",
-"Contrat qui finit dans les {n} mois.": "Contract ending within {n} months."
+"Contrat qui finit dans les {n} mois.": "Contract ending within {n} months.",
+"fiches côte à côte": "profiles side by side",
+"Tableau comparatif": "Comparison table",
+"Vue Comparer : tableau face à face (5 joueurs au plus).": "Compare view: head-to-head table (up to 5 players)."
 },
 "f": [
 [
