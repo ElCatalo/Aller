@@ -8027,6 +8027,20 @@ FORMATION_4231 = [
 ]
 
 
+# 14/12/2026 (Alex) : cote reel aux postes doubles (Impect laisse `side` vide). G = case de gauche.
+COTE_RCSC = {"Check Keita": "G", "Aiham Ousou": "D"}
+
+
+def ordre_cote(cand: pd.DataFrame, places: int) -> pd.DataFrame:
+    """Les `places` joueurs retenus (les plus utilises), ranges gauche -> droite selon COTE_RCSC."""
+    if places < 2 or cand.empty:
+        return cand
+    tete = cand.head(places)
+    rang = tete["nom"].map(lambda n: {"G": 0, "D": 2}.get(COTE_RCSC.get(str(n)), 1))
+    return pd.concat([tete.assign(_cote=rang).sort_values("_cote", kind="stable").drop(columns="_cote"),
+                      cand.iloc[places:]])
+
+
 @st.cache_data(show_spinner=False)
 def effectif_rcsc(saison_choisie: str, poids: tuple = POIDS_DEFAUT) -> pd.DataFrame:
     """Joueurs du RSC Charleroi evalues par la plateforme sur cette saison.
@@ -8679,8 +8693,8 @@ with onglet_rcsc:
                                           + ([marge] if marge else []))
                         i = 1 if marge else 0
                         for titre, poste, places in cases:
-                            candidats = eff[(eff["position"] == poste)
-                                            & (~eff["playerId"].isin(pris))]
+                            candidats = ordre_cote(eff[(eff["position"] == poste)
+                                                       & (~eff["playerId"].isin(pris))], places)
                             for k in range(places):
                                 j = None
                                 if len(candidats) > k:
@@ -9357,7 +9371,7 @@ def _accueil_effectif() -> None:
             cols = st.columns(([marge] if marge else []) + largeurs + ([marge] if marge else []), gap="small")
             i = 1 if marge else 0
             for titre, poste, places in cases:
-                cand = eff[(eff["position"] == poste) & (~eff["playerId"].isin(pris))]
+                cand = ordre_cote(eff[(eff["position"] == poste) & (~eff["playerId"].isin(pris))], places)
                 for k in range(places):
                     j = None
                     if len(cand) > k:
