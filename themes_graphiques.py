@@ -655,10 +655,10 @@ SKILLCORNER = [
      "Distance par minute quand l'adversaire a le ballon (SkillCorner).",
      "Distance per minute when the opponent has the ball (SkillCorner).", ".0f"),
     ("s_sans", "Score physique sans ballon (SC)", "Physical score out of possession (SC)",
-     "Score SkillCorner 0-100 : centile dans son championnat.",
+     "Score SkillCorner 0-100 : centile tous championnats confondus.",
      "SkillCorner score 0-100: percentile within his league.", ".0f"),
     ("s_intensite", "Score physique intensité (SC)", "Physical intensity score (SC)",
-     "Score SkillCorner 0-100 : centile dans son championnat.",
+     "Score SkillCorner 0-100 : centile tous championnats confondus.",
      "SkillCorner score 0-100: percentile within his league.", ".0f"),
 ]
 for _c, _fr, _en, _a, _ae, _f in SKILLCORNER:

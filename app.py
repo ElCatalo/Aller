@@ -2920,8 +2920,8 @@ if _tr_fichier is not None:
             TR_WHERE.append(f"playerId IN (SELECT playerId FROM read_parquet('{_chemin}') "
                             f"WHERE {' AND '.join(_c)})")
 
-# SkillCorner (02/12/2026) : scores physiques individuels (SkillCorner_API/03_joueurs_plateforme.py), centile dans le
-# championnat (joueurs de champ). Lus dans skillcorner_joueurs.parquet hors base, comme TransferRoom : pas de db_build.
+# SkillCorner (02/12/2026) : scores physiques individuels (SkillCorner_API/03_joueurs_plateforme.py), centile tous
+# championnats SkillCorner confondus depuis le 14/12/2026 (joueurs de champ). Lus dans skillcorner_joueurs.parquet hors base, comme TransferRoom : pas de db_build.
 SCK_WHERE, SCK_PARAMS, SCK_SELECT, SCK_CONFIG, sck_tri = [], [], "", {}, None
 SCK_SCORES = [("global", "Physique global"), ("volume", "Volume"), ("intensite", "Intensité"), ("vitesse", "Vitesse"),
               ("explosivite", "Explosivité"), ("cod", "Changements de direction"), ("avec", "Avec ballon"),
@@ -2936,14 +2936,14 @@ if SCK_FICHIER is not None:
         f"AND s.saison = v_joueurs.saison) AS sc_{k}" for k, _ in SCK_SCORES)
     SCK_CONFIG = {f"sc_{k}": st.column_config.ProgressColumn(
         f"{lib} (SC)", min_value=0, max_value=100, format="%.0f",
-        help="Score physique SkillCorner (0-100) : centile dans son championnat, parmi les joueurs de champ avec "
-             "3 matchs et 270 minutes et plus. Détail dans la fiche.") for k, lib in SCK_SCORES}
+        help="Score physique SkillCorner (0-100) : centile parmi les joueurs de champ de tous les "
+             "championnats SkillCorner de la saison (D1 et D2 belges, Maroc, Corée...), avec 3 matchs et 270 minutes et plus. Détail dans la fiche.") for k, lib in SCK_SCORES}
     with st.sidebar.container(border=True):
         st.markdown("**SkillCorner (physique)**")
         _sck_choix = {"Aucun": None, **{lib: k for k, lib in SCK_SCORES}}
         sck_tri = _sck_choix[st.selectbox(
             "Trier par un score SkillCorner", list(_sck_choix),
-            help="Classe les joueurs par ce score physique SkillCorner (centile dans leur championnat), puis par le "
+            help="Classe les joueurs par ce score physique SkillCorner (centile tous championnats SkillCorner confondus), puis par le "
                  "score habituel. Les joueurs sans données SkillCorner passent en fin de liste.")]
         if st.toggle("Filtrer sur les scores SkillCorner", value=False,
                      help="Active les seuils ci-dessous. Seuls restent les joueurs avec données SkillCorner "
@@ -4879,7 +4879,7 @@ def sck_detail_score(r, M, SCx, ordre, noms, choix, lib) -> None:
         st.markdown(f"**{choix}** — " + tr("les 5 scores athlétiques"))
         st.dataframe(vue, hide_index=True, width="stretch", column_config={
             "centile": st.column_config.ProgressColumn("centile", min_value=0, max_value=100, format="%d")})
-        st.caption(tr("Score global = centile dans le championnat de la moyenne de ces 5 scores."))
+        st.caption(tr("Score global = centile tous championnats confondus de la moyenne de ces 5 scores."))
         return
     comp = [c for c in comp if c in Mi.index]
     vue = pd.DataFrame({
@@ -4891,14 +4891,14 @@ def sck_detail_score(r, M, SCx, ordre, noms, choix, lib) -> None:
     st.markdown(f"**{choix}** — " + tr("métriques du score"))
     st.dataframe(vue, hide_index=True, width="stretch", column_config={
         "centile": st.column_config.ProgressColumn("centile", min_value=0, max_value=100, format="%d")})
-    st.caption(tr("Score = centile dans le championnat de la moyenne des centiles de ces métriques. Valeur brute : "
+    st.caption(tr("Score = centile tous championnats confondus de la moyenne des centiles de ces métriques. Valeur brute : "
                   "saison, par 90 min (ou par 30 min de possession pour avec / sans ballon) ; vitesses et temps : "
                   "moyenne des matchs, « top » = moyenne de ses meilleurs matchs."))
 
 
 def bloc_skillcorner(j) -> None:
     """Fiche : physique SkillCorner du joueur (scores, avec / sans ballon, toutes les métriques, match par match).
-    Centile = rang dans son championnat parmi les joueurs de champ avec 3 matchs et 270 min et plus (100 = meilleur ;
+    Centile = rang (tous championnats SkillCorner de la saison) parmi les joueurs de champ avec 3 matchs et 270 min et plus (100 = meilleur ;
     temps d'accélération : plus court = meilleur)."""
     J, meta = skillcorner("joueurs"), skillcorner("meta")
     if J is None or meta is None or "playerId" not in j.index or pd.isna(j.playerId):
@@ -4921,7 +4921,8 @@ def bloc_skillcorner(j) -> None:
     r = lj.loc[i]
     st.caption(f"{r.competition} ({r.pays}) {r.saison} · {r.club} · {int(r.matchs)} {tr('matchs')} · "
                f"{r.minutes:.0f} min · {tr('poste SkillCorner')} : {tr(r.poste_sc)}. "
-               + tr("Centile dans le championnat : rang parmi tous les joueurs de champ avec 3 matchs et 270 minutes "
+               + tr("Centile tous championnats confondus : rang parmi tous les joueurs de champ des championnats "
+                    "SkillCorner de la saison avec 3 matchs et 270 minutes "
                     "et plus (100 = meilleur)."))
     if not bool(r.ref):
         st.warning("Moins de 3 matchs ou 270 minutes : centiles à lire avec prudence.", icon=":material/warning:")
