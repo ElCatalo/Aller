@@ -534,6 +534,9 @@ code,kbd{font-family:var(--mono);font-size:.82em;background:var(--surbrillance);
 /* 14/12/2026 : bouton « Très intéressant » du tri = secondaire, etoile + bordure vertes */
 [class*="st-key-tri_btn_"][class*="_tres_interessant_"] button,[class*="st-key-sim_tri_"][class*="_tres_interessant_"] button{border-color:#1a9850!important;}
 [class*="st-key-tri_btn_"][class*="_tres_interessant_"] button span[data-testid="stIconMaterial"],[class*="st-key-sim_tri_"][class*="_tres_interessant_"] button span[data-testid="stIconMaterial"]{color:#1a9850!important;}
+/* 14/12/2026 : boutons primary = fond noir ET texte blanc (selecteur data-testid des Streamlit recents) */
+[data-testid="stBaseButton-primary"],[data-testid="stBaseButton-primaryFormSubmit"]{background:var(--encre)!important;border-color:var(--encre)!important;color:var(--papier)!important;}
+[data-testid="stBaseButton-primary"] *,[data-testid="stBaseButton-primaryFormSubmit"] *{color:var(--papier)!important;}
 .stButton>button[kind="primary"]:hover{background:var(--encre-2);border-color:var(--encre-2);color:var(--papier);}
 [data-testid="stSidebar"] .stButton>button{text-align:left;justify-content:flex-start;border:none;border-bottom:1px solid var(--trait);border-radius:0;padding:.4rem .15rem;font-size:.8rem;background:transparent;}
 [data-testid="stSidebar"] .stButton>button:hover{background:var(--surbrillance);border-bottom-color:var(--encre);}
@@ -5244,9 +5247,16 @@ def carte_joueur(j, extra=None) -> None:
     # st.columns(5) a chaque ligne garde aussi les colonnes alignees entre elles.
     with st.container(key=cle_edition(j, "fiche")):     # 13/12/2026 : contrat et taille au double-clic
         for _debut in range(0, len(_mets), 5):
-            _cols = st.columns(5)
-            for _col, (_lab, _val, _delta, _aide) in zip(_cols, _mets[_debut:_debut + 5]):
+            _lot = _mets[_debut:_debut + 5]
+            _dernier = _debut + 5 >= len(_mets)
+            # 14/12/2026 (Alex) : case Niveau club · ligue a droite de la derniere ligne (2 colonnes)
+            _cols = st.columns([1, 1, 1, 2]) if _dernier and len(_lot) <= 3 else st.columns(5)
+            for _col, (_lab, _val, _delta, _aide) in zip(_cols, _lot):
                 _col.metric(_lab, _val, _delta, delta_color="off", help=_aide)
+            if _dernier:
+                if len(_lot) > 3:
+                    _cols = st.columns([1, 1, 1, 2])
+                _cols[3].markdown(_case_niveau(j), unsafe_allow_html=True)
 
     st.markdown(
         f"**Score {n_(j.score_v8)}** = performance {n_(j.performance)} "
@@ -9075,11 +9085,19 @@ def _accueil_tableau(d: pd.DataFrame, colonnes: dict, formats: dict, cle: str,
     for c in ("pct", "pct_q"):
         if c in colonnes:
             sty = sty.map(_teinte_pct, subset=[c])
+    # 14/12/2026 : le clic est lu dans le tableau tel qu'AFFICHE (memorise), pas dans celui recalcule
+    # au rerun du clic -- l'ordre pouvait changer et ouvrir la fiche d'un autre joueur.
+    affiche = st.session_state.get(f"_acc_vue_{cle}_{tour}")
+    st.session_state[f"_acc_vue_{cle}_{tour}"] = vue[["playerId", "squadId", "iterationId", "position",
+                                                      "archetype"]].copy()
     ev = st.dataframe(sty, hide_index=True, width="stretch", key=f"{cle}_{tour}", height=hauteur,
                       on_select="rerun", selection_mode="single-row", column_config=colonnes)
     lignes = ev.selection["rows"] if ev and "rows" in ev.selection else []
     if lignes:
-        r = vue.iloc[lignes[0]]
+        ref = affiche if affiche is not None and lignes[0] < len(affiche) else vue
+        r = ref.iloc[lignes[0]]
+        for k in [k for k in st.session_state if str(k).startswith("_acc_vue_")]:
+            del st.session_state[k]
         st.session_state["_acc_tour"] = tour + 1
         ouvrir_fiche(r["playerId"], r["squadId"], r["iterationId"], r["position"], r["archetype"])
 
@@ -9179,7 +9197,9 @@ def _accueil_alertes() -> None:
     compte = d["archetype"].value_counts()
     st.caption(" · ".join(f"{a} {int(compte[a])}" for a in ARCHETYPES if a in compte))
     n = int(st.session_state.get("acc_alertes_n", ACCUEIL_ALERTES_DEBUT))
-    d = d.assign(poste=d["archetype"].map(_poste)).sort_values("pct", ascending=False)
+    d = (d.assign(poste=d["archetype"].map(_poste))
+           .sort_values(["pct", "nom", "playerId", "archetype"], ascending=[False, True, True, True],
+                        kind="stable", na_position="last"))
     vue = d.head(n)
     _accueil_tableau(vue, {"blason": st.column_config.ImageColumn("", width=30),
                            "nom": _col("Joueur"), "poste": _col("Poste"), "club": _col("Club"),
@@ -9301,7 +9321,8 @@ def _accueil_contrats() -> None:
     if d.empty:
         st.caption(tr("Aucun contrat ne finit dans cet horizon."))
         return
-    d = d.sort_values(["_fin", "pct"], ascending=[True, False]).drop_duplicates("playerId")
+    d = d.sort_values(["_fin", "pct", "nom", "playerId"], ascending=[True, False, True, True],
+                      kind="stable").drop_duplicates("playerId")
     d = d.assign(contrat=d["_fin"].dt.strftime("%m/%Y"), poste=d["archetype"].map(_poste),
                  liste=d["categorie"].map(lambda c: tr(TRI_CATEGORIES[c][2])))
     _accueil_tableau(d, {"blason": st.column_config.ImageColumn("", width=30),
