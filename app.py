@@ -4026,6 +4026,18 @@ COULOIRS = [("Aile gauche", 20.2, 34.0), ("Demi-espace gauche", 9.2, 20.2), ("Ax
             ("Demi-espace droit", -20.2, -9.2), ("Aile droite", -34.0, -20.2)]
 
 
+# 15/12/2026 -- postes Impect dont la heatmap compose celle d'une fiche. Fiche
+# « postes voisins regroupes » (V10 POSTES_VOISINS) : somme des deux postes. Fiche
+# 10 copiee d'un 8 (db_build, fiches_10_rangees) : carte du milieu central, en
+# repli seulement quand le joueur n'a aucune carte de meneur.
+HEATMAP_POSTES_FICHE = {
+    "LEFT_RIGHT_WINGER": ("LEFT_WINGER", "RIGHT_WINGER"),
+    "LEFT_RIGHT_WINGBACK_DEFENDER": ("LEFT_WINGBACK_DEFENDER", "RIGHT_WINGBACK_DEFENDER"),
+    "ATTACKING_MIDFIELD_CENTER_FORWARD": ("ATTACKING_MIDFIELD", "CENTER_FORWARD"),
+}
+HEATMAP_REPLI_POSTE = {"ATTACKING_MIDFIELD": "DEFENSE_CENTRAL_MIDFIELD"}
+
+
 @st.cache_data(ttl=600, show_spinner=False)
 def heatmap_joueur(player_id: int, squad_id: int, iteration_id: int, position: str) -> dict | None:
     """Les couches d'une fiche (offensive, defensive, coups de pied arretes), ou None."""
@@ -4035,25 +4047,35 @@ def heatmap_joueur(player_id: int, squad_id: int, iteration_id: int, position: s
     try:
         d = connexion().execute(
             f"""SELECT * FROM read_parquet([{liste}], union_by_name = true)
-                WHERE playerId = ? AND iterationId = ? AND squadId = ? AND position = ?""",
-            (player_id, iteration_id, squad_id, position)).df()
+                WHERE playerId = ? AND iterationId = ? AND squadId = ?""",
+            (player_id, iteration_id, squad_id)).df()
     except duckdb.Error:
         return None
     if d.empty:
         return None
-    r = d.sort_values("n_off", ascending=False).iloc[0]
-    nx, ny = int(r["nx"]), int(r["ny"])
+    postes = HEATMAP_POSTES_FICHE.get(position, (position,))
+    sel = d[d["position"].isin(postes)]
+    if sel.empty and position in HEATMAP_REPLI_POSTE:
+        sel = d[d["position"] == HEATMAP_REPLI_POSTE[position]]
+    if sel.empty:
+        return None
+    # Une ligne par poste (la plus fournie si un poste figure dans les deux fichiers).
+    lignes = [g.sort_values("n_off", ascending=False).iloc[0] for _, g in sel.groupby("position")]
+    nx, ny = int(lignes[0]["nx"]), int(lignes[0]["ny"])
 
     def grille(nom: str) -> np.ndarray:
         # Couche absente d'un fichier ecrit avant son ajout (cpa, 07/10/2026) : vide.
-        b = r.get(nom)
-        if b is None or (not isinstance(b, (bytes, bytearray, memoryview)) and pd.isna(b)):
-            return np.zeros((nx, ny))
-        return np.frombuffer(bytes(b), dtype="<u2").reshape(nx, ny).astype(float)
+        tot = np.zeros((nx, ny))
+        for r in lignes:
+            b = r.get(nom)
+            if b is None or (not isinstance(b, (bytes, bytearray, memoryview)) and pd.isna(b)):
+                continue
+            tot += np.frombuffer(bytes(b), dtype="<u2").reshape(nx, ny).astype(float)
+        return tot
 
-    entier = lambda nom: int(r[nom]) if nom in r.index and pd.notna(r[nom]) else 0      # noqa: E731
+    entier = lambda nom: sum(int(r[nom]) for r in lignes if nom in r.index and pd.notna(r[nom]))  # noqa: E731
     return {"off": grille("off"), "def": grille("def"), "cpa": grille("cpa"),
-            "complet": bool(r["complet"]), "n_tirs": entier("n_tirs"),
+            "complet": all(bool(r["complet"]) for r in lignes), "n_tirs": entier("n_tirs"),
             "n_conduites": entier("n_conduites"), "n_matchs": entier("n_matchs")}
 
 
@@ -4068,9 +4090,10 @@ def heatmap_periode(player_id: int, squad_id: int, iteration_id: int, position: 
     try:
         d = connexion().execute(
             f"""SELECT * FROM read_parquet([{liste}], union_by_name = true)
-                WHERE playerId = ? AND squadId = ? AND iterationId = ? AND position = ?
-                  AND date > ? AND date <= ?""",
-            (player_id, squad_id, iteration_id, position, debut, fin)).df()
+                WHERE playerId = ? AND squadId = ? AND iterationId = ?
+                  AND list_contains(?, position) AND date > ? AND date <= ?""",
+            (player_id, squad_id, iteration_id,
+             list(HEATMAP_POSTES_FICHE.get(position, (position,))), debut, fin)).df()
     except duckdb.Error:
         return None
     if d.empty:
