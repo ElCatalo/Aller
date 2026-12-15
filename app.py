@@ -1660,6 +1660,20 @@ CHAMPS = f"""nom, club, competition, pays, niveau, saison, round({SC},1) AS scor
 # demander sans condition casserait l'application entiere.
 if buts_dispo():
     CHAMPS += ", buts, passes_d, buts_penalty"
+
+
+@st.cache_data(show_spinner=False)
+def gk_buts_dispo() -> bool:
+    """Buts encaisses / clean sheets des gardiens (base du 15/12/2026 ou apres)."""
+    try:
+        requete("SELECT clean_sheets FROM v_joueurs LIMIT 1")
+        return True
+    except duckdb.Error:
+        return False
+
+
+if gk_buts_dispo():
+    CHAMPS += ", buts_encaisses, clean_sheets"
 if SANS_AGE:
     CHAMPS += ", round(score_sans_age,1) AS score_sans_age"
 if contrat_dispo():
@@ -2003,9 +2017,16 @@ def chercher_monitoring(texte: str, periode_j: int) -> pd.DataFrame:
         ORDER BY m.score DESC LIMIT 40""", (int(periode_j), f"%{_plier(texte)}%"))
 
 
+if recherche and len(recherche.strip()) >= 2:
+    st.html("""<style>
+    [class*="st-key-res_recherche"] button{height:auto!important;min-height:2.4rem;padding:.35rem .6rem!important;
+      justify-content:flex-start!important;text-align:left!important;}
+    [class*="st-key-res_recherche"] button *{white-space:normal!important;overflow:visible!important;
+      text-overflow:clip!important;text-align:left!important;line-height:1.3!important;}
+    </style>""")
 if recherche and len(recherche.strip()) >= 2 and MONITORING and MON is not None:
     _trouves_m = chercher_monitoring(recherche.strip(), periode)
-    with st.sidebar.container(border=True):
+    with st.sidebar.container(border=True, key="res_recherche_mon"):
         if _trouves_m.empty:
             st.caption(f"Aucun joueur pour « {recherche} » sur les {periode} derniers jours "
                        "(il n'a pas joué à un poste du monitoring sur la période).")
@@ -2022,7 +2043,7 @@ if recherche and len(recherche.strip()) >= 2 and MONITORING and MON is not None:
                     st.rerun()
 elif recherche and len(recherche.strip()) >= 2:
     _trouves = chercher_partout(recherche.strip(), tuple(saison), cle_donnees())
-    with st.sidebar.container(border=True):
+    with st.sidebar.container(border=True, key="res_recherche"):
         if _trouves.empty:
             st.caption(f"Aucun joueur pour « {recherche} »"
                        + (" sur les saisons sélectionnées." if saison else "."))
@@ -5209,7 +5230,17 @@ def carte_joueur(j, extra=None) -> None:
                       "Percentile du joueur à ce poste, toutes ligues."))
     _mets += [("Âge", n_(j.age), None, None),
               ("Minutes", n_(j.minutes, "{:.0f}"), f"{n_(j.matchs, '{:.0f}')} matchs", None)]
-    if _avec_buts:
+    # 15/12/2026 (Alex) : gardien = buts encaisses et clean sheets, pas buts / passes dec.
+    if j.get("archetype") == "GK" and "clean_sheets" in j.index:
+        _mets += [
+            ("Buts encaissés", f"{int(j.buts_encaisses)}" if pd.notna(j.buts_encaisses) else "—", None,
+             "Buts encaissés pendant que le gardien était en jeu, buts contre son camp compris. "
+             "Indicatif : hors score."),
+            ("Clean sheets", f"{int(j.clean_sheets)}" if pd.notna(j.clean_sheets) else "—", None,
+             "Matchs sans but encaissé (contre son camp compris), gardien en jeu au moins 60 min. "
+             "« — » : événements de match indisponibles pour ce championnat. Indicatif : hors score."),
+        ]
+    elif _avec_buts:
         _mets += [
             ("Buts", f"{int(j.buts)}" if pd.notna(j.buts) else "—",
              # « pén. » et non « pénaltys » : le libelle d'un delta est tronque
@@ -6623,7 +6654,12 @@ def fiche_resume(j, ctx: str, m=None) -> None:
                 _bp = f"{int(j.buts)} · {int(j.passes_d) if pd.notna(j.passes_d) else 0}"
             else:
                 _bp = "—"
-            l2.append(("Buts · passes déc.", _bp, None))
+            if j.get("archetype") == "GK" and "clean_sheets" in j.index:
+                # 15/12/2026 (Alex) : gardien = buts encaisses · clean sheets.
+                _ge = lambda v: f"{int(v)}" if pd.notna(v) else "—"      # noqa: E731
+                l2.append(("Encaissés · clean sheets", f"{_ge(j.buts_encaisses)} · {_ge(j.clean_sheets)}", None))
+            else:
+                l2.append(("Buts · passes déc.", _bp, None))
             with st.container(key=cle_edition(j, ctx)):     # 13/12/2026 : contrat et taille au double-clic
                 for ligne in (l1, l2):
                     for col, (lab, val, dl) in zip(st.columns(3), ligne):

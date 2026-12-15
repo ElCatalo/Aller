@@ -2893,5 +2893,10 @@
 " contre le top du championnat",
 " against the top of the league"
 ]
-]
+],
+"Buts encaissés": "Goals conceded",
+"Clean sheets": "Clean sheets",
+"Encaissés · clean sheets": "Conceded · clean sheets",
+"Buts encaissés pendant que le gardien était en jeu, buts contre son camp compris. Indicatif : hors score.": "Goals conceded while the goalkeeper was on the pitch, own goals included. Indicative: not in any score.",
+"Matchs sans but encaissé (contre son camp compris), gardien en jeu au moins 60 min. « — » : événements de match indisponibles pour ce championnat. Indicatif : hors score.": "Matches without a goal conceded (own goals included), goalkeeper on the pitch for at least 60 min. “—”: match events unavailable for this league. Indicative: not in any score."
 }
