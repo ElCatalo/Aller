@@ -9125,7 +9125,8 @@ def _accueil_lignes(paires: pd.DataFrame) -> pd.DataFrame:
     pids = sorted({int(p) for p in paires["playerId"]})
     d = requete(f"""SELECT playerId, archetype, nom, club, squadId, iterationId, position,
                round(score_percentile, 0) AS pct, round(age_years, 1) AS age,
-               minutes_jouees AS minutes, contrat_fin, saison, competition, top5_europe
+               minutes_jouees AS minutes, contrat_fin, saison, competition, top5_europe,
+               round(progression, 1) AS progression
         FROM v_joueurs WHERE playerId IN ({','.join('?' * len(pids))})
         QUALIFY row_number() OVER (PARTITION BY playerId, archetype
                                    ORDER BY {FIN_SAISON_SQL} DESC, minutes_jouees DESC) = 1""",
@@ -9406,6 +9407,32 @@ def _accueil_contrats() -> None:
                      {"pct": "{:.0f}"}, "acc_contrats")
 
 
+def _accueil_progressions() -> None:
+    """16/12/2026 (Alex) : joueurs des listes suivies, tous postes, meilleure progression d'abord."""
+    st.markdown("##### " + tr("Meilleures progressions"))
+    st.caption(tr("Joueurs suivis, tous postes : évolution récente du niveau (±3 = changement notable)."))
+    c1, c2 = st.columns(2)
+    voir = [c for c, col, defaut in zip(ACCUEIL_LISTES_CONTRAT, (c1, c2), (True, False))
+            if col.checkbox(tr(TRI_CATEGORIES[c][0]), value=defaut, key=f"acc_prog_{c}")]
+    t = tri_places()
+    t = t[t["categorie"].isin(voir)]
+    d = _accueil_lignes(t[["playerId", "archetype", "categorie"]])
+    if not d.empty:
+        d = d[d["progression"].notna()]
+    if d.empty:
+        st.caption(tr("Aucune progression disponible pour ces listes."))
+        return
+    d = d.sort_values(["progression", "pct", "nom", "playerId"], ascending=[False, False, True, True],
+                      kind="stable").drop_duplicates("playerId")
+    d = d.assign(poste=d["archetype"].map(_poste),
+                 liste=d["categorie"].map(lambda c: tr(TRI_CATEGORIES[c][2])))
+    _accueil_tableau(d, {"blason": st.column_config.ImageColumn("", width=30),
+                         "nom": _col("Joueur"), "poste": _col("Poste"), "club": _col("Club"),
+                         "liste": _col("Liste"), "progression": _col("Progression"),
+                         "pct": _col("Score pct")},
+                     {"progression": "{:+.1f}", "pct": "{:.0f}"}, "acc_progressions", hauteur=400)
+
+
 # 14/12/2026 (Alex) : effectif = terrain 4-2-3-1 miniature (V2b : dessin propre a la miniature,
 # cases compactes « poste · score » + nom cliquable -> fiche ; minutes et archetype en infobulle).
 MINI_ABR = {"Buteur": "BU", "Ailier gauche": "AG", "Meneur": "MO", "Ailier droit": "AD",
@@ -9503,6 +9530,7 @@ def vue_accueil() -> None:
     with d:
         _bloc_sur(_accueil_listes)
         _bloc_sur(_accueil_effectif)
+        _bloc_sur(_accueil_progressions)
 
 
 with onglet_accueil:

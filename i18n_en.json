@@ -1662,7 +1662,8 @@
 "Contrat qui finit dans les {n} mois.": "Contract ending within {n} months.",
 "fiches côte à côte": "profiles side by side",
 "Tableau comparatif": "Comparison table",
-"Vue Comparer : tableau face à face (5 joueurs au plus).": "Compare view: head-to-head table (up to 5 players)."
+"Vue Comparer : tableau face à face (5 joueurs au plus).": "Compare view: head-to-head table (up to 5 players).",
+"Packing xG : positions de tir atteintes (par 90 min)": "Packing xG: shooting positions reached (per 90 min)"
 },
 "f": [
 [
@@ -2898,5 +2899,9 @@
 "Clean sheets": "Clean sheets",
 "Encaissés · clean sheets": "Conceded · clean sheets",
 "Buts encaissés pendant que le gardien était en jeu, buts contre son camp compris. Indicatif : hors score.": "Goals conceded while the goalkeeper was on the pitch, own goals included. Indicative: not in any score.",
-"Matchs sans but encaissé (contre son camp compris), gardien en jeu au moins 60 min. « — » : événements de match indisponibles pour ce championnat. Indicatif : hors score.": "Matches without a goal conceded (own goals included), goalkeeper on the pitch for at least 60 min. “—”: match events unavailable for this league. Indicative: not in any score."
+"Matchs sans but encaissé (contre son camp compris), gardien en jeu au moins 60 min. « — » : événements de match indisponibles pour ce championnat. Indicatif : hors score.": "Matches without a goal conceded (own goals included), goalkeeper on the pitch for at least 60 min. “—”: match events unavailable for this league. Indicative: not in any score.",
+"Meilleures progressions": "Biggest progressions",
+"Joueurs suivis, tous postes : évolution récente du niveau (±3 = changement notable).": "Tracked players, all positions: recent change in level (±3 = notable change).",
+"Aucune progression disponible pour ces listes.": "No progression available for these lists.",
+"Progression": "Progression"
 }
