@@ -1422,7 +1422,8 @@ def noms_piliers(serie: pd.Series, archetypes=None) -> pd.Series:
 # Fiches de postes voisins regroupes (cf. requete).
 POSTES_REGROUPES = {"LEFT_RIGHT_WINGER": "ailier gauche et ailier droit",
                     "LEFT_RIGHT_WINGBACK_DEFENDER": "latéral gauche et latéral droit",
-                    "ATTACKING_MIDFIELD_CENTER_FORWARD": "meneur et avant-centre"}
+                    "ATTACKING_MIDFIELD_CENTER_FORWARD": "meneur et avant-centre",
+                    "WINGER_ATTACKING_MIDFIELD": "ailier et meneur"}
 try:
     VOISINS_DISPO = "fusion_voisins" in _colonnes("v_joueurs") and \
         "v_joueurs_sans_voisins" in set(connexion().execute(
@@ -4055,6 +4056,7 @@ HEATMAP_POSTES_FICHE = {
     "LEFT_RIGHT_WINGER": ("LEFT_WINGER", "RIGHT_WINGER"),
     "LEFT_RIGHT_WINGBACK_DEFENDER": ("LEFT_WINGBACK_DEFENDER", "RIGHT_WINGBACK_DEFENDER"),
     "ATTACKING_MIDFIELD_CENTER_FORWARD": ("ATTACKING_MIDFIELD", "CENTER_FORWARD"),
+    "WINGER_ATTACKING_MIDFIELD": ("LEFT_WINGER", "RIGHT_WINGER", "ATTACKING_MIDFIELD"),
 }
 HEATMAP_REPLI_POSTE = {"ATTACKING_MIDFIELD": "DEFENSE_CENTRAL_MIDFIELD"}
 
