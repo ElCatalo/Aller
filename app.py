@@ -4620,6 +4620,8 @@ def section_similaires(j, cle: tuple) -> None:
         sans_dep_sim = h3.checkbox("Exclure les fins de contrat dépassées", key=f"sim_contrat_dep_{cle}")
         if len(plage_sim) == 1:
             h1.caption("Choisis la seconde date pour activer le filtre.")
+    # 17/12/2026 (Alex) : continent du club, memes pastilles que Tri & listes (pays du championnat)
+    conts_sim = _choix_continents(f"sim_{cle}") if "pays" in sim else list(CONTINENTS_TOUS)
     # 08/12/2026 : filtres AVANT de garder une saison par joueur (sinon un joueur
     # dont la saison la plus ressemblante est filtree disparaissait, meme si une
     # autre de ses saisons passait les filtres).
@@ -4635,6 +4637,8 @@ def section_similaires(j, cle: tuple) -> None:
         vue = vue[~vue["competition"].isin(ligues_non_appreciees())]
     if sans_jeunes:
         vue = vue[~vue["competition"].isin(LIGUES_JEUNES)]
+    if set(conts_sim) != set(CONTINENTS_TOUS):
+        vue = vue[vue["pays"].map(continent_de).isin(conts_sim)]
     if "contrat_fin" in vue:
         _fin = pd.to_datetime(vue["contrat_fin"], errors="coerce")
         if len(plage_sim) == 2:
@@ -4650,7 +4654,8 @@ def section_similaires(j, cle: tuple) -> None:
     # Le compteur repart a SIM_PAGE des qu'un reglage change (signature des reglages).
     k_n, k_sig = f"sim_n_{cle}", f"sim_sig_{cle}"
     sig = repr((mode, mode_club, bornes, saisons_sim, age_sim, min_sim, sans_top5, sans_mls, sans_jeunes,
-                sans_non_appr and tuple(ligues_non_appreciees()), plage_sim, sans_date_sim, sans_dep_sim))
+                sans_non_appr and tuple(ligues_non_appreciees()), plage_sim, sans_date_sim, sans_dep_sim,
+                tuple(sorted(conts_sim))))
     if st.session_state.get(k_sig) != sig or k_n not in st.session_state:
         st.session_state[k_sig], st.session_state[k_n] = sig, SIM_PAGE
     n_tot = len(vue)
