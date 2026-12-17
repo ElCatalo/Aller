@@ -2428,7 +2428,11 @@ pieds = st.sidebar.multiselect("Pied fort", ["droit", "gauche", "les deux"])
 # 13/12/2026 (Alex) : drapeaux des nationalites et blason du club (Impect, via
 # collecte_identite.py -> dim_joueur.nationalites / dim_club.blason). Base sans ces
 # colonnes (avant le premier cycle qui les construit) : rien ne s'affiche, rien ne casse.
-@st.cache_data(show_spinner=False)
+# 17/12/2026 : cache_resource et non cache_data. cache_data renvoie une COPIE (pickle) a chaque
+# appel : url_blason / html_drapeaux, appeles une fois par ligne de tableau, re-deserialisaient
+# tout le dictionnaire a chaque ligne (3 272 alertes « Tout afficher » = 84 s mesures). Les
+# appelants ne font que lire (.get) : l'objet partage ne risque rien.
+@st.cache_resource(show_spinner=False)
 def _identite() -> tuple[dict, dict]:
     nat, bla = {}, {}
     for con in (connexion,) + ((connexion_jeunes,) if JEUNES_DB is not None else ()):
