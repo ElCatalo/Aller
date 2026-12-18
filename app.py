@@ -638,6 +638,21 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 [class*="st-key-rcsc_double_clic"]{display:none;}
 /* ecran de connexion : respiration verticale */
 .rcsc-accueil{padding-top:4.5rem;}
+/* 18/12/2026 feux V2 : pictos vert / orange / rouge vifs ; feu choisi = bouton plein, icone blanche */
+[class*="st-key-feu_"] button:nth-of-type(1) p span{color:#16A34A!important;}
+[class*="st-key-feu_"] button:nth-of-type(1)[data-selected="true"]{background:#16A34A!important;border-color:#16A34A!important;}
+[class*="st-key-tri_ffeu_"] button:nth-of-type(1) p span{color:#16A34A!important;}
+[class*="st-key-tri_ffeu_"] button:nth-of-type(1)[data-selected="true"]{background:#16A34A!important;border-color:#16A34A!important;}
+[class*="st-key-feu_"] button:nth-of-type(2) p span{color:#F59E0B!important;}
+[class*="st-key-feu_"] button:nth-of-type(2)[data-selected="true"]{background:#F59E0B!important;border-color:#F59E0B!important;}
+[class*="st-key-tri_ffeu_"] button:nth-of-type(2) p span{color:#F59E0B!important;}
+[class*="st-key-tri_ffeu_"] button:nth-of-type(2)[data-selected="true"]{background:#F59E0B!important;border-color:#F59E0B!important;}
+[class*="st-key-feu_"] button:nth-of-type(3) p span{color:#DC2626!important;}
+[class*="st-key-feu_"] button:nth-of-type(3)[data-selected="true"]{background:#DC2626!important;border-color:#DC2626!important;}
+[class*="st-key-tri_ffeu_"] button:nth-of-type(3) p span{color:#DC2626!important;}
+[class*="st-key-tri_ffeu_"] button:nth-of-type(3)[data-selected="true"]{background:#DC2626!important;border-color:#DC2626!important;}
+[class*="st-key-feu_"] button[data-selected="true"] p span,[class*="st-key-tri_ffeu_"] button[data-selected="true"] p span{color:#fff!important;}
+[class*="st-key-feu_"] button span[role="img"],[class*="st-key-tri_ffeu_"] button span[role="img"]{font-size:1.45rem!important;}
 </style>"""
 st.markdown(_CSS_RCSC, unsafe_allow_html=True)
 
@@ -6092,10 +6107,11 @@ FEU_VALEUR = {"rouge": 0, "orange": 1, "vert": 2}   # total des 3 feux : 0 a 6
 # modifiable -> etiquette coloree (MultiselectColumn) portant le picto en texte ; la case contient le code.
 FEU_PICTOS = {   # critere -> (icone Material, picto texte des tableaux)
     "faisabilite": (":material/euro:", "€"),
-    "profil_data": (":material/bar_chart:", "▂▄▆"),
-    "step_jpl": (":material/stairs:", "⤴"),
+    "profil_data": (":material/bar_chart:", "%"),
+    "step_jpl": (":material/upgrade:", "⬆"),    # V2 : palier a franchir (escalier illisible)
 }
-FEU_COULEUR = {"vert": "green", "orange": "orange", "rouge": "red"}
+FEU_COULEUR = {"vert": "green", "orange": "orange", "rouge": "red"}   # libelles Markdown (teinte exacte : CSS)
+FEU_HEX = {"vert": "#16A34A", "orange": "#F59E0B", "rouge": "#DC2626"}   # V2 : vives, orange != rouge
 
 
 def feu_md(critere: str, code: str) -> str:
@@ -7353,8 +7369,9 @@ def _config_colonnes_liste(serre: bool = False) -> dict:
         "choisir": st.column_config.CheckboxColumn(
             "✓", width=w["choisir"], help="Cocher pour déplacer, ouvrir la fiche ou noter."),
         **{f"feu_{c_}": st.column_config.MultiselectColumn(
-            ent, options=list(FEUX), color=[FEU_COULEUR[k] for k in FEUX],
-            format_func=lambda k, c=c_: FEU_PICTOS[c][1], width=w["feu"], help=aide)
+            ent, options=list(FEUX), color=[FEU_HEX[k] for k in FEUX],
+            format_func=lambda k, c=c_: FEU_PICTOS[c][1] + "\u200b" * list(FEUX).index(k),
+            width=w["feu"], help=aide)
            for c_, (ent, aide) in TRI_FEUX.items()},
         # Largeurs reduites (px) pour voir minutes et pied fort sans defiler.
         "nom": st.column_config.TextColumn("Nom", width=w["nom"]),
