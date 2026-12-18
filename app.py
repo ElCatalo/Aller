@@ -6081,11 +6081,52 @@ TRI_FEUX = {   # code en base -> (en-tete de colonne, aide)
     "step_jpl": ("Step Charleroi", "Apprécié pour Charleroi : niveau d'adaptation du joueur à "
                                    "l'environnement de Charleroi. Le passage chez nous est-il logique pour "
                                    "lui maintenant : niveau du championnat d'où il vient et moment de sa "
-                                   "carrière (step trop grand, adapté ou recul)."),
+                                   "carrière (step trop grand, adapté ou recul), et capacité à s'adapter "
+                                   "à Charleroi (parcours, nationalité, langue)."),
 }
 FEUX = {"vert": "🟢", "orange": "🟠", "rouge": "🔴"}
 FEU_DE_PICTO = {v: k for k, v in FEUX.items()}
 FEU_VALEUR = {"rouge": 0, "orange": 1, "vert": 2}   # total des 3 feux : 0 a 6
+# 18/12/2026 (Alex) : un pictogramme par critere, colore vert / orange / rouge, a la place des pastilles.
+# Fiche et filtres : icone Material coloree. Tableaux : Streamlit ne colore pas le texte d'une case
+# modifiable -> etiquette coloree (MultiselectColumn) portant le picto en texte ; la case contient le code.
+FEU_PICTOS = {   # critere -> (icone Material, picto texte des tableaux)
+    "faisabilite": (":material/euro:", "€"),
+    "profil_data": (":material/bar_chart:", "▂▄▆"),
+    "step_jpl": (":material/stairs:", "⤴"),
+}
+FEU_COULEUR = {"vert": "green", "orange": "orange", "rouge": "red"}
+
+
+def feu_md(critere: str, code: str) -> str:
+    """Picto du critere colore selon le feu (Markdown Streamlit : boutons, pastilles)."""
+    return f":{FEU_COULEUR[code]}[{FEU_PICTOS[critere][0]}]"
+
+
+def feu_cellule(code) -> list:
+    """Case de tableau d'un feu : [code] ou [] (colonne MultiselectColumn coloree)."""
+    return [code] if isinstance(code, str) and code in FEUX else []
+
+
+def _feu_liste(x) -> list:
+    if x is None or (isinstance(x, float) and pd.isna(x)):
+        return []
+    return [x] if isinstance(x, str) else list(x)
+
+
+def feux_modifies(df: pd.DataFrame, ev: pd.DataFrame) -> list[tuple[int, str, str | None]]:
+    """Feux changes dans un tableau edite : (ligne, critere, nouveau code ou None).
+    La case accepte plusieurs etiquettes : la derniere ajoutee l'emporte (un seul feu par critere)."""
+    out = []
+    for c_ in TRI_FEUX:
+        k_ = f"feu_{c_}"
+        for i in range(len(df)):
+            avant, apres = _feu_liste(df.iloc[i][k_]), _feu_liste(ev.iloc[i][k_])
+            if avant == apres:
+                continue
+            nouveaux = [x for x in apres if x not in avant]
+            out.append((i, c_, nouveaux[-1] if nouveaux else (apres[-1] if apres else None)))
+    return out
 
 
 def tri_feux(player_ids) -> pd.DataFrame:
@@ -6146,7 +6187,8 @@ def bloc_feux(player_id, cle: str, hors_liste: bool = False) -> None:
         v = actuel.get(f"feu_{crit}")
         # La base fait foi : un feu pose ailleurs (Listes, autre compte) s'affiche ici.
         st.session_state[cle_w] = v if isinstance(v, str) and v in FEUX else None
-        col.segmented_control(entete, list(FEUX), format_func=lambda k: FEUX[k], key=cle_w, help=aide,
+        col.segmented_control(entete, list(FEUX), format_func=lambda k, c=crit: feu_md(c, k), key=cle_w,
+                              help=aide,
                               on_change=_feu_change, args=(pid, crit, cle_w))
 
 
@@ -7310,8 +7352,9 @@ def _config_colonnes_liste(serre: bool = False) -> dict:
     return {
         "choisir": st.column_config.CheckboxColumn(
             "✓", width=w["choisir"], help="Cocher pour déplacer, ouvrir la fiche ou noter."),
-        **{f"feu_{c_}": st.column_config.SelectboxColumn(ent, options=list(FEUX.values()),
-                                                         width=w["feu"], help=aide)
+        **{f"feu_{c_}": st.column_config.MultiselectColumn(
+            ent, options=list(FEUX), color=[FEU_COULEUR[k] for k in FEUX],
+            format_func=lambda k, c=c_: FEU_PICTOS[c][1], width=w["feu"], help=aide)
            for c_, (ent, aide) in TRI_FEUX.items()},
         # Largeurs reduites (px) pour voir minutes et pied fort sans defiler.
         "nom": st.column_config.TextColumn("Nom", width=w["nom"]),
@@ -7321,7 +7364,7 @@ def _config_colonnes_liste(serre: bool = False) -> dict:
         "competition": st.column_config.TextColumn("Compétition", width=w["competition"]),
         "feux_total": st.column_config.NumberColumn(
             "Σ feux", format="%d", width=80,
-            help="Total des 3 feux : 🔴 = 0, 🟠 = 1, 🟢 = 2 (6 = trois verts). Vide : aucun feu posé. "
+            help="Total des 3 feux : rouge = 0, orange = 1, vert = 2 (6 = trois verts). Vide : aucun feu posé. "
                  "Clique l'en-tête pour trier."),
         "score": st.column_config.ProgressColumn(COURT, min_value=0, max_value=120, format="%.1f",
                                                  width=w["score"],
@@ -7394,7 +7437,7 @@ def _trier_en_liste(exclus: list[int], ordre: str, conts: list[str]) -> None:
     df = df.merge(f.astype({"playerId": "int64"}), on="playerId", how="left")
     feux_cols = [f"feu_{c_}" for c_ in TRI_FEUX]
     for c_ in feux_cols:
-        df[c_] = df[c_].map(FEUX).astype(object).where(df[c_].map(FEUX).notna(), None)
+        df[c_] = df[c_].map(feu_cellule)
     df.insert(0, "choisir", bool(tout))
     df = ajouter_sim_ref(df, arch)   # 09/12/2026 : Sim. <reference du poste> (SIM_REF)
     colonnes = _colonnes_liste(df, liste=False)
@@ -7407,11 +7450,9 @@ def _trier_en_liste(exclus: list[int], ordre: str, conts: list[str]) -> None:
         disabled=[c_ for c_ in df.columns if c_ not in ["choisir", *feux_cols]], column_config=cfg)
     # Feux changes dans le tableau : enregistres tout de suite (ils suivront le joueur dans sa liste).
     n_feux = 0
-    for c_ in TRI_FEUX:
-        k_ = f"feu_{c_}"
-        for i in np.flatnonzero((ev[k_].fillna("") != df[k_].fillna("")).to_numpy()):
-            tri_feu_poser(df.iloc[i]["playerId"], c_, FEU_DE_PICTO.get(ev.iloc[i][k_]))
-            n_feux += 1
+    for i, c_, code in feux_modifies(df, ev):
+        tri_feu_poser(df.iloc[i]["playerId"], c_, code)
+        n_feux += 1
     if n_feux:
         st.rerun()
     sel = [int(i) for i in np.flatnonzero(ev["choisir"].fillna(False).astype(bool).to_numpy())]
@@ -7443,7 +7484,7 @@ def _trier_en_liste(exclus: list[int], ordre: str, conts: list[str]) -> None:
         fiche_resume(df.iloc[sel[0]], "trier_liste")
     else:
         st.caption("Coche des lignes (✓) pour les envoyer d'un coup dans une liste ; une seule ligne pour voir sa "
-                   "fiche résumé. Feux : clique une case 🟢🟠🔴 pour la remplir.")
+                   "fiche résumé. Feux : clique une case de feu pour la remplir.")
 
 
 def vue_listes() -> None:
@@ -7467,13 +7508,13 @@ def vue_listes() -> None:
     f_cols = st.columns([1, 1, 1, 1.5], vertical_alignment="bottom")
     for col, (crit, (ent, aide)) in zip(f_cols, TRI_FEUX.items()):
         choix = col.pills(ent, [*FEUX, "aucun"], selection_mode="multi", key=f"tri_ffeu_{crit}",
-                          format_func=lambda k: FEUX.get(k, "∅"),
+                          format_func=lambda k, c=crit: feu_md(c, k) if k in FEUX else "∅",
                           help=f"{tr(aide)} {tr('Vide : tous. ∅ = pas encore de feu.')}")
         if choix:
             places = places[places[f"feu_{crit}"].fillna("aucun").isin(choix)]
             filtre_feux = True
     tot = f_cols[3].slider("Total des 3 feux", 0, 6, (0, 6), key="tri_ftot",
-                           help="🔴 = 0, 🟠 = 1, 🟢 = 2 : somme des feux posés (6 = trois verts). Dès que le "
+                           help="rouge = 0, orange = 1, vert = 2 : somme des feux posés (6 = trois verts). Dès que le "
                                 "curseur est réglé, les joueurs sans aucun feu sont retirés.")
     if tuple(tot) != (0, 6):
         places = places[places["feux_total"].between(*tot)]
@@ -7596,7 +7637,7 @@ def _tri_bloc_liste(arch: str, code: str, nom_cat: str, sous: str | None, df: pd
     # passes a droite, case « ✓ » pour choisir les lignes (le tableau est editable).
     feux_cols = [f"feu_{c_}" for c_ in TRI_FEUX]   # codes lus avec places, montres en pictos
     for c_ in feux_cols:
-        df[c_] = df[c_].map(FEUX).astype(object).where(df[c_].map(FEUX).notna(), None)
+        df[c_] = df[c_].map(feu_cellule)
     df.insert(0, "choisir", False)
     # Σ feux retire de l'affichage (Alex, 25/11) : il reste dans le filtre et l'export.
     df = ajouter_sim_ref(df, arch)   # 09/12/2026 : Sim. <reference du poste> (SIM_REF)
@@ -7608,11 +7649,9 @@ def _tri_bloc_liste(arch: str, code: str, nom_cat: str, sous: str | None, df: pd
         column_config=_config_colonnes_liste())
     # Feux changes dans le tableau : enregistres tout de suite, pour tous les comptes.
     n_feux = 0
-    for c_ in TRI_FEUX:
-        k_ = f"feu_{c_}"
-        for i in np.flatnonzero((ev[k_].fillna("") != df[k_].fillna("")).to_numpy()):
-            tri_feu_poser(df.iloc[i]["playerId"], c_, FEU_DE_PICTO.get(ev.iloc[i][k_]))
-            n_feux += 1
+    for i, c_, code in feux_modifies(df, ev):
+        tri_feu_poser(df.iloc[i]["playerId"], c_, code)
+        n_feux += 1
     if n_feux:
         st.rerun()    # total des feux et filtres recalcules avec le nouveau feu
     sel = [int(i) for i in np.flatnonzero(ev["choisir"].fillna(False).astype(bool).to_numpy())]
@@ -7690,7 +7729,7 @@ def _tri_bloc_liste(arch: str, code: str, nom_cat: str, sous: str | None, df: pd
             fiche_resume(v_, f"liste_{code}{sk}_multi")
     else:
         st.caption("Coche des lignes (✓) pour les déplacer ; une seule ligne pour ouvrir sa fiche ou la "
-                   "noter. Feux : clique une case 🟢🟠🔴 pour la remplir ; enregistré pour tous les comptes, "
+                   "noter. Feux : clique une case de feu pour la remplir ; enregistré pour tous les comptes, "
                    "modifiable aussi depuis la fiche complète du joueur.")
 
 
@@ -8234,7 +8273,7 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
         # 05/12/2026 (Alex) : feux du tri affiches comme dans les Listes (lecture seule ; on les pose dans Tri & listes).
         _feux = tri_feux(res["playerId"]).set_index("playerId")
         for c_ in TRI_FEUX:
-            res[f"feu_{c_}"] = res["playerId"].astype("int64").map(_feux[f"feu_{c_}"]).map(FEUX)
+            res[f"feu_{c_}"] = res["playerId"].astype("int64").map(_feux[f"feu_{c_}"]).map(feu_cellule)
         premier, dernier = page * PAR_PAGE + 1, page * PAR_PAGE + len(res)
         if profil_id:
             _tri = "correspondance au profil" if tri_profil == "Correspondance" else lecture.lower()

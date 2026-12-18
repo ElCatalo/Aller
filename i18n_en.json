@@ -874,13 +874,10 @@
 "Pertinence du profil data : ses chiffres correspondent-ils à ce que l'on cherche à ce poste ?": "Data profile relevance: do his numbers match what we are looking for in this position?",
 "Le passage en Jupiler Pro League est-il logique pour lui maintenant : niveau du championnat d'où il vient et moment de sa carrière (step trop grand, adapté ou recul).": "Does a move to the Jupiler Pro League make sense for him now: level of the league he comes from and stage of his career (step too big, right, or a step back).",
 "Cocher pour déplacer, ouvrir la fiche ou noter.": "Tick to move, open the profile or add a note.",
-"Coche des lignes (✓) pour les déplacer ; une seule ligne pour ouvrir sa fiche ou la noter. Feux : clique une case 🟢🟠🔴 pour la remplir ; enregistré pour tous les comptes, modifiable aussi depuis la fiche complète du joueur.": "Tick rows (✓) to move them; a single row to open its profile or add a note. Lights: click a 🟢🟠🔴 cell to fill it in; saved for all accounts, also editable from the player's full profile.",
 "**🚦 Feux de la liste**": "**🚦 List lights**",
 "Vide : tous. ∅ = pas encore de feu.": "Empty: all. ∅ = no light yet.",
 "Total des 3 feux": "Total of the 3 lights",
-"🔴 = 0, 🟠 = 1, 🟢 = 2 : somme des feux posés (6 = trois verts). Dès que le curseur est réglé, les joueurs sans aucun feu sont retirés.": "🔴 = 0, 🟠 = 1, 🟢 = 2: sum of the lights set (6 = three greens). As soon as the slider is moved, players without any light are removed.",
 "Σ feux": "Σ lights",
-"Total des 3 feux : 🔴 = 0, 🟠 = 1, 🟢 = 2 (6 = trois verts). Vide : aucun feu posé. Clique l'en-tête pour trier.": "Total of the 3 lights: 🔴 = 0, 🟠 = 1, 🟢 = 2 (6 = three greens). Empty: no light set. Click the header to sort.",
 "Aucun joueur de cette liste ne correspond aux filtres des feux.": "No player in this list matches the light filters.",
 "À poser avant de le classer : ils le suivront dans sa liste.": "Set them before sorting him: they will follow him into his list.",
 "**SkillCorner (physique)**": "**SkillCorner (physical)**",
@@ -963,7 +960,6 @@
 "Envoyer la sélection vers": "Send the selection to",
 "↩ Annuler l'envoi groupé": "↩ Undo the group send",
 "Remet à trier les joueurs du dernier envoi groupé.": "Puts the players of the last group send back to sort.",
-"Coche des lignes (✓) pour les envoyer d'un coup dans une liste ; une seule ligne pour voir sa fiche résumé. Feux : clique une case 🟢🟠🔴 pour la remplir.": "Tick rows (✓) to send them to a list at once; a single row to see its summary card. Lights: click a 🟢🟠🔴 cell to fill it.",
 "**📋 Tri & listes**": "**📋 Sort & lists**",
 "Pas encore dans une liste.": "Not in a list yet.",
 "Liste": "List",
@@ -1532,7 +1528,6 @@
 "Passes aériennes vs attendu, traduit JPL": "Aerial passes vs expected, translated to JPL",
 "Même mesure ramenée au niveau de la JPL : on retire l'écart propre à son championnat, mesuré sur les joueurs ayant changé de ligue (Premier League −2,0, Bundesliga −1,5, MLS Next Pro +3,9 pour 100). Fidélité 0,60 ; écart de ligue connu à ±0,9 près.": "Same measure brought to JPL level: the gap specific to his league, measured on players who changed league, is removed (Premier League −2.0, Bundesliga −1.5, MLS Next Pro +3.9 per 100). Reliability 0.60; league gap known within ±0.9.",
 "Step Charleroi": "Charleroi step",
-"Apprécié pour Charleroi : niveau d'adaptation du joueur à l'environnement de Charleroi. Le passage chez nous est-il logique pour lui maintenant : niveau du championnat d'où il vient et moment de sa carrière (step trop grand, adapté ou recul).": "Assessed for Charleroi: how well the player would adapt to the Charleroi environment. Does a move to us make sense for him now: level of the league he comes from and stage of his career (step too big, right, or a step back).",
 "Changer de poste (même liste)": "Change position (same list)",
 "Changer": "Change",
 "Continent du club": "Club continent",
@@ -1682,7 +1677,12 @@
 "Côté · Ailier": "Side · Winger",
 "Gauche": "Left",
 "Droit": "Right",
-"Gauche / Droit : seulement les joueurs dont la majorité des minutes (avec ce club, cette saison) est jouée de ce côté. Ne change que l'affichage (classement, Trier, Alertes, listes) : fiches et scores inchangés.": "Left / Right: only players who played most of their minutes (with this club, this season) on that side. Only changes what is shown (ranking, Sort, Alerts, lists): profiles and scores unchanged."
+"Gauche / Droit : seulement les joueurs dont la majorité des minutes (avec ce club, cette saison) est jouée de ce côté. Ne change que l'affichage (classement, Trier, Alertes, listes) : fiches et scores inchangés.": "Left / Right: only players who played most of their minutes (with this club, this season) on that side. Only changes what is shown (ranking, Sort, Alerts, lists): profiles and scores unchanged.",
+"Coche des lignes (✓) pour les déplacer ; une seule ligne pour ouvrir sa fiche ou la noter. Feux : clique une case de feu pour la remplir ; enregistré pour tous les comptes, modifiable aussi depuis la fiche complète du joueur.": "Tick rows (✓) to move them; a single row to open its profile or add a note. Lights: click a cell to fill it in; saved for all accounts, also editable from the player's full profile.",
+"rouge = 0, orange = 1, vert = 2 : somme des feux posés (6 = trois verts). Dès que le curseur est réglé, les joueurs sans aucun feu sont retirés.": "red = 0, orange = 1, green = 2: sum of the lights set (6 = three greens). As soon as the slider is moved, players without any light are removed.",
+"Total des 3 feux : rouge = 0, orange = 1, vert = 2 (6 = trois verts). Vide : aucun feu posé. Clique l'en-tête pour trier.": "Total of the 3 lights: red = 0, orange = 1, green = 2 (6 = three greens). Empty: no light set. Click the header to sort.",
+"Coche des lignes (✓) pour les envoyer d'un coup dans une liste ; une seule ligne pour voir sa fiche résumé. Feux : clique une case de feu pour la remplir.": "Tick rows (✓) to send them to a list at once; a single row to see its summary card. Lights: click a cell to fill it.",
+"Apprécié pour Charleroi : niveau d'adaptation du joueur à l'environnement de Charleroi. Le passage chez nous est-il logique pour lui maintenant : niveau du championnat d'où il vient et moment de sa carrière (step trop grand, adapté ou recul), et capacité à s'adapter à Charleroi (parcours, nationalité, langue).": "Assessed for Charleroi: how well the player would adapt to the Charleroi environment. Does a move to us make sense for him now: level of the league he comes from and stage of his career (step too big, right, or a step back), and ability to adapt to Charleroi (background, nationality, language)."
 },
 "f": [
 [
