@@ -2080,11 +2080,11 @@ if recherche and len(recherche.strip()) >= 2 and MONITORING and MON is not None:
         else:
             st.caption(f"**{len(_trouves_m)} résultat(s)** sur les {periode} derniers jours. "
                        "Un clic bascule le classement sur le poste où il figure.")
-            for _r in _trouves_m.head(20).itertuples():
+            for _i, _r in enumerate(_trouves_m.head(20).itertuples()):   # 18/12 : _i = cle unique
                 _ici = _r.archetype == archetype
                 if st.button(f"{':material/location_on: ' if _ici else ''}{_r.nom} · **{_r.archetype}** — {_r.club} · "
                              f"{_r.n_matchs} match{'s' if _r.n_matchs > 1 else ''}",
-                             key=f"gom_{_r.playerId}_{_r.squadId}_{_r.archetype}", width="stretch",
+                             key=f"gom_{_i}_{_r.playerId}_{_r.squadId}_{_r.archetype}", width="stretch",
                              help=f"{_r.competition} · {_r.position} · score période {_r.score}"):
                     st.session_state["_archetype_a_appliquer"] = _r.archetype
                     st.rerun()
@@ -2101,18 +2101,19 @@ elif recherche and len(recherche.strip()) >= 2:
                        f"postes : {', '.join(_postes)}")
             if len(_postes) > 1:
                 st.caption(":material/warning: Ce nom sort sur plusieurs postes : choisis la ligne qui t'intéresse.")
-            for _r in _trouves.head(20).itertuples():
+            for _i, _r in enumerate(_trouves.head(20).itertuples()):   # 18/12 : meme joueur/club/saison/poste
+                # possible sur 2 positions Impect (ex. ailier gauche et droit) : _i rend les cles uniques
                 _ici = _r.archetype == archetype
                 _sc = f"{_r.score:.0f}" if pd.notna(_r.score) else "—"
                 _cb, _cc = st.columns([6, 1], gap="small", vertical_alignment="center")
                 with _cc:
                     bouton_comparer(_r.playerId, _r.squadId, _r.iterationId, _r.position, _r.archetype, _r.nom,
-                                    key=f"go_{_r.playerId}_{_r.squadId}_{_r.iterationId}_{_r.archetype}",
+                                    key=f"go_{_i}_{_r.playerId}_{_r.squadId}_{_r.iterationId}_{_r.archetype}",
                                     differe=True)
                 if _cb.button(
                         f"{':material/location_on: ' if _ici else ''}{_r.nom} · **{_r.archetype}** — {_r.club} "
                         f"({_r.saison}) · {_sc}",
-                        key=f"go_{_r.playerId}_{_r.squadId}_{_r.iterationId}_{_r.archetype}",
+                        key=f"go_{_i}_{_r.playerId}_{_r.squadId}_{_r.iterationId}_{_r.archetype}",
                         width="stretch",
                         help=f"{_r.competition} · {_r.position} · rang {_r.rang} de son poste · "
                              f"{_r.minutes:.0f} min · {_r.age:.0f} ans"):
