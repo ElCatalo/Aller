@@ -6158,23 +6158,44 @@ def bloc_envoi_liste(j, cle) -> None:
     pid = int(j.playerId)
     postes = list(ARCHETYPES)
     arch_def = j.archetype_courant if j.archetype_courant in ARCHETYPES else postes[0]
-    places = dict(sql_listes("SELECT archetype, categorie FROM tri_listes WHERE playerId=?", [pid]))
+    places = {a: (c, s) for a, c, s in
+              sql_listes("SELECT archetype, categorie, sous_liste FROM tri_listes WHERE playerId=?", [pid])}
     c0, c1, c2, c3 = st.columns([1.3, 1, 1.6, 1], vertical_alignment="bottom")
     c0.markdown("**:material/checklist: Tri & listes**")
     if places:
-        c0.caption(f"Classé : " + " · ".join(f"{a} {TRI_CATEGORIES.get(c, (c, ''))[1]}" for a, c in places.items()))
+        c0.caption(f"Classé : " + " · ".join(
+            f"{a} {TRI_CATEGORIES.get(c, (c, ''))[1]}{TRI_SOUS_LISTES[s][2] if s in TRI_SOUS_LISTES else ''}"
+            for a, (c, s) in places.items()))
     else:
         c0.caption("Pas encore dans une liste.")
     poste = c1.selectbox("Poste", postes, index=postes.index(arch_def), key=f"fl_poste_{cle}",
                          format_func=lambda a: f"{a} — {tr(ARCHETYPES[a])}")
-    cibles = [c for c in TRI_CATEGORIES if c != places.get(poste)]
-    dest = c2.selectbox("Liste", cibles, key=f"fl_dest_{cle}",
-                        format_func=lambda c: tr(TRI_CATEGORIES[c][0]))
+    # 18/12/2026 (Alex) : envoi direct dans une sous-liste (expérience / avenir / Union) des deux listes
+    # de suivi, « liste|sous » ; « liste|__a_repartir » = sans sous-liste. Place actuelle exclue.
+    actuel = places.get(poste, (None, None))
+    cibles = []
+    for c_ in TRI_CATEGORIES:
+        if c_ in TRI_AVEC_SOUS_LISTES:
+            cibles += [f"{c_}|{s_}" for s_ in [*TRI_SOUS_LISTES, TRI_SOUS_A_REPARTIR]
+                       if (c_, s_) != (actuel[0], actuel[1] or TRI_SOUS_A_REPARTIR)]
+        elif c_ != actuel[0]:
+            cibles.append(c_)
+
+    def _nom_cible(cible: str) -> str:
+        cat, _, sous = cible.partition("|")
+        nom = tr(TRI_CATEGORIES[cat][0])
+        if sous in TRI_SOUS_LISTES:
+            return f"{nom} › {TRI_SOUS_LISTES[sous][2]} {tr(TRI_SOUS_LISTES[sous][0])}"
+        return f"{nom} › {tr('à répartir')}" if sous else nom
+
+    dest = c2.selectbox("Liste", cibles, key=f"fl_dest_{cle}", format_func=_nom_cible)
     if c3.button("Envoyer", key=f"fl_ok_{cle}", width="stretch", type="primary",
                  help="Range le joueur dans cette liste du poste choisi (il y est déplacé s'il est déjà classé "
                       "à ce poste)."):
-        tri_classer(poste, pid, dest, j.nom, j.club)
-        st.session_state["_message_listes"] = f"{j.nom} → {poste} · {tr(TRI_CATEGORIES[dest][0])}"
+        cat, _, sous = dest.partition("|")
+        tri_classer(poste, pid, cat, j.nom, j.club,
+                    sous_liste=sous if sous in TRI_SOUS_LISTES else None)
+        st.session_state["_message_listes"] = f"{j.nom} → {poste} · {_nom_cible(dest)}"
         st.rerun()
 
 
