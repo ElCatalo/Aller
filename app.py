@@ -4371,6 +4371,75 @@ SIM_MODES = ("Ses qualités", "Qualités strictes", "Profil complet")
 SIM_SOURCE_PILIERS = {"Ses qualités": "piliers_o", "Qualités strictes": "piliers_s", "Profil complet": "piliers"}
 SIM_CLUB = ("Dans la similarité", "En filtre", "Ignoré")
 SIM_PAGE = 50   # 09/12/2026 (Alex) : joueurs ajoutes a chaque clic sur « Afficher plus »
+# 18/12/2026 (Alex) : zone de jeu (heatmap) dans la similarite, SUR DEMANDE (case decochee par
+# defaut). Etude Etude_Similarite_Joueurs/V2_pivot_heatmap : la carte entiere (distance de
+# Hellinger entre cartes miroir 21 x 14 lissees) retrouve mieux un joueur que centre de gravite +
+# dispersions. Poids par poste : 6/8/10 15 %, lateraux et ailiers 10 %, centraux et 9 5 % (leur
+# carte dit surtout la hauteur du bloc de l'equipe). Les autres blocs gardent leurs proportions.
+SIM_POIDS_ZONE = {"CB": 0.05, "FB": 0.10, "WG": 0.10, "SIX": 0.15, "EIGHT": 0.15, "TEN": 0.15, "NINE": 0.05}
+SIM_LIBELLES["zone"] = "Zone de jeu"
+# Blocs dont l'absence chez le candidat compte comme un ecart moyen (similarite 50 du bloc) quand
+# la reference est mesuree : sinon un joueur sans carte (saisons avant 25/26) passe devant.
+SIM_NEUTRES = ("zone",)
+SIM_PIVOT = "Pivot aérien"          # 18/12/2026 : 14e pilier des 9 dans la similarite (hors score V10)
+_ZONE_YC = -34 + (68 / 28) * (np.arange(28) + 0.5)
+
+
+def _cartes_zone(j: pd.DataFrame) -> np.ndarray:
+    """Racine de la carte de saison miroir (off + def, sans CPA), regroupee en 21 x 14 cases de 5 m,
+    lissee et normalisee (somme 1), pour chaque ligne de j ; NaN sans carte. Meme composition que la
+    heatmap de la fiche (HEATMAP_POSTES_FICHE, HEATMAP_REPLI_POSTE). Miroir : le cote du poste
+    (LEFT/RIGHT) toujours du meme cote ; axiaux : selon leur centre de gravite (un central gauche et
+    un central droit se comparent)."""
+    out = np.full((len(j), 21 * 14), np.nan, dtype=np.float32)
+    if not HEATMAP_FICHIERS or j.empty:
+        return out
+    postes = sorted({p for pos in j["position"].unique()
+                     for p in HEATMAP_POSTES_FICHE.get(pos, (pos,)) + tuple(
+                         [HEATMAP_REPLI_POSTE[pos]] if pos in HEATMAP_REPLI_POSTE else [])})
+    liste = ", ".join("'" + str(f).replace("'", "''") + "'" for f in HEATMAP_FICHIERS)
+    in_p = ", ".join("'" + p.replace("'", "''") + "'" for p in postes)
+    in_i = ", ".join(str(int(x)) for x in j["iterationId"].dropna().unique())
+    try:
+        h = connexion().execute(
+            f"""SELECT playerId, squadId, iterationId, position, nx, ny, "off", "def", n_off
+                FROM read_parquet([{liste}], union_by_name = true)
+                WHERE position IN ({in_p}) AND iterationId IN ({in_i})""").df()
+    except duckdb.Error:
+        return out
+    h = h[(h["nx"] == 42) & (h["ny"] == 28)].sort_values("n_off", ascending=False).drop_duplicates(SIM_CLE)
+    grilles = {}
+    for pid, sid, it, pos, o, df_ in zip(h["playerId"], h["squadId"], h["iterationId"], h["position"],
+                                         h["off"], h["def"]):
+        g = np.zeros((42, 28))
+        for b in (o, df_):
+            if isinstance(b, (bytes, bytearray, memoryview)):
+                g += np.frombuffer(bytes(b), dtype="<u2").reshape(42, 28)
+        if g.sum() <= 0:
+            continue
+        cote = 1.0 if pos.startswith("LEFT") else -1.0 if pos.startswith("RIGHT") else \
+            (1.0 if g.sum(axis=0) @ _ZONE_YC >= 0 else -1.0)
+        grilles[(int(pid), int(sid), int(it), pos)] = g if cote > 0 else g[:, ::-1]
+    idx, cartes = [], []
+    for k, (pid, sid, it, pos) in enumerate(zip(j["playerId"], j["squadId"], j["iterationId"], j["position"])):
+        base = (int(pid), int(sid), int(it))
+        gs = [grilles[(*base, p)] for p in HEATMAP_POSTES_FICHE.get(pos, (pos,)) if (*base, p) in grilles]
+        if not gs and (*base, HEATMAP_REPLI_POSTE.get(pos)) in grilles:
+            gs = [grilles[(*base, HEATMAP_REPLI_POSTE[pos])]]
+        if gs:
+            idx.append(k)
+            cartes.append(sum(gs))
+    if not idx:
+        return out
+    c = np.stack(cartes).reshape(-1, 21, 2, 14, 2).sum(axis=(2, 4))
+    # Lissage (0,25 ; 0,5 ; 0,25) dans la longueur puis dans la largeur, bords repetes.
+    p = np.pad(c, ((0, 0), (1, 1), (0, 0)), mode="edge")
+    c = 0.25 * p[:, :-2] + 0.5 * p[:, 1:-1] + 0.25 * p[:, 2:]
+    p = np.pad(c, ((0, 0), (0, 0), (1, 1)), mode="edge")
+    c = 0.25 * p[:, :, :-2] + 0.5 * p[:, :, 1:-1] + 0.25 * p[:, :, 2:]
+    c = c / c.sum(axis=(1, 2), keepdims=True)
+    out[np.array(idx)] = np.sqrt(c).reshape(len(idx), -1)
+    return out
 
 
 def _sim_distances(d: dict, i: int) -> dict[str, np.ndarray]:
@@ -4387,26 +4456,35 @@ def _sim_distances(d: dict, i: int) -> dict[str, np.ndarray]:
         den = w.sum(axis=1)
         with np.errstate(invalid="ignore", divide="ignore"):
             return np.sqrt((np.where(ok, e, 0.0) * w).sum(axis=1) / np.where(den > 0, den, np.nan))
-    P = d["piliers"]
+    P = d.get("piliers_calcul", d["piliers"])              # 18/12 : 9 = pivot absent mis a 50
     px = np.nan_to_num(P[i], nan=0.0) / 100                  # pilier non mesure chez X : poids nul
     py = np.nan_to_num(P, nan=0.0) / 100
     lam = 1 - (np.nanmean(P[i]) / 100 if np.isfinite(P[i]).any() else 0.5)
-    return {"piliers": rms(P), "piliers_o": rms(P, px ** 4 + lam * py ** 4), "piliers_s": rms(P, px ** 3),
-            "profils": rms(d["profils"]), "club": np.abs(d["club"] - d["club"][i]),
-            "pression": rms(d["pression"]), "pression_ligue": rms(d["pression_ligue"])}
+    out = {"piliers": rms(P), "piliers_o": rms(P, px ** 4 + lam * py ** 4), "piliers_s": rms(P, px ** 3),
+           "profils": rms(d["profils"]), "club": np.abs(d["club"] - d["club"][i]),
+           "pression": rms(d["pression"]), "pression_ligue": rms(d["pression_ligue"])}
+    if "zone" in d:      # 18/12/2026 : distance de Hellinger entre cartes (racines stockees), 0 a 1
+        Z = d["zone"]
+        out["zone"] = np.sqrt(0.5 * ((Z - Z[i]) ** 2).sum(axis=1))
+    return out
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+# 18/12/2026 : cache_resource (objet partage : la version cache_data recopiait tous les tableaux a
+# chaque appel) et 6 h au lieu de 10 min (tous les caches sont vides quand la base change). Le
+# resultat n'est jamais modifie par les appelants (profils_similaires travaille sur des copies).
+@st.cache_resource(ttl=6 * 3600, max_entries=24, show_spinner=False)
 def donnees_similarite(arch: str, poids: tuple = POIDS_DEFAUT) -> dict:
     """Tout ce qu'il faut pour comparer les joueurs d'un poste, en tableaux
     alignes sur la meme liste de joueurs. poids : cle de cache seulement."""
     avec_pression = pression_dispo()
+    avec_pivot = arch == "NINE" and pivot_dispo()
     champs_p = (""", v.pct_part_prog_fp, v.pct_reussite_fp_vs_attendu_100, v.pct_bypassed_vs_attendu_p90,
                v.pct_pression_passe, v.maintien_ambition""" if avec_pression else "")
     j = requete(f"""SELECT v.playerId, v.squadId, v.iterationId, v.position, v.nom, v.club, v.competition,
                v.saison, v.pays, v.top5_europe, round(v.age_years, 1) AS age, v.minutes_jouees AS minutes,
                v.n_matches_oppw AS matchs, v.club_rating_transformed AS niveau_club,
                v.profil_principal{champs_p}{", v.contrat_fin" if contrat_dispo() else ""}
+               {", v.pivot_score_pct" if avec_pivot else ""}
         FROM v_joueurs v WHERE v.archetype = ?""", (arch,)).drop_duplicates(SIM_CLE).reset_index(drop=True)
     idx = pd.MultiIndex.from_frame(j[SIM_CLE])
     pil = requete("""SELECT playerId, squadId, iterationId, position, pilier, percentile
@@ -4444,6 +4522,19 @@ def donnees_similarite(arch: str, poids: tuple = POIDS_DEFAUT) -> dict:
          "profils": R.to_numpy(dtype=float) if R.shape[1] else np.full((len(j), 1), np.nan),
          "club": pd.to_numeric(j["niveau_club"], errors="coerce").to_numpy(dtype=float),
          "pression": X, "pression_ligue": L}
+    if avec_pivot:
+        # 18/12/2026 (Alex) : le pivot aerien (percentile au poste) compte comme un pilier de plus,
+        # au meme poids. Affichage : NaN quand il n'est pas mesure (avant 25/26) ; calcul : 50
+        # (neutre), sinon une saison sans pivot ressemble a tout le monde sur ce point et remonte.
+        pv = pd.to_numeric(j["pivot_score_pct"], errors="coerce").to_numpy(dtype=float)
+        d["piliers"] = np.column_stack([d["piliers"], pv])
+        d["noms_piliers"] = d["noms_piliers"] + [SIM_PIVOT]
+        calc = d["piliers"].copy()
+        a_piliers = np.isfinite(calc[:, :-1]).any(axis=1)  # sans aucun pilier : reste non comparable
+        calc[:, -1] = np.where(np.isnan(pv) & a_piliers, 50.0, pv)
+        d["piliers_calcul"] = calc
+    if arch in SIM_POIDS_ZONE:
+        d["zone"] = _cartes_zone(j)
     # Echelle de chaque bloc : distance mediane a 40 joueurs de reference tires au
     # hasard (graine fixe : memes echelles d'un affichage a l'autre).
     tirage = np.random.default_rng(7).choice(len(j), size=min(40, len(j)), replace=False)
@@ -4473,7 +4564,7 @@ def _pct_similarite(sim: pd.Series, minutes: pd.Series) -> np.ndarray:
 
 
 def profils_similaires(cle: tuple, poids: tuple = POIDS_DEFAUT, mode_piliers: str = SIM_MODES[0],
-                       club_dans_sim: bool = True) -> tuple[pd.DataFrame, dict]:
+                       club_dans_sim: bool = True, zone: bool = False) -> tuple[pd.DataFrame, dict]:
     """Toutes les saisons des joueurs du meme poste (sans dedoublonner : les
     filtres de la fiche passent d'abord), avec leur similarite au joueur de la
     fiche. cle : (playerId, squadId, iterationId, position, archetype).
@@ -4488,20 +4579,25 @@ def profils_similaires(cle: tuple, poids: tuple = POIDS_DEFAUT, mode_piliers: st
     out = j.copy()
     dist = _sim_distances(d, i)
     poids_blocs = dict(SIM_POIDS)
+    w_zone = SIM_POIDS_ZONE.get(cle[4], 0.0) if zone and "zone" in d else 0.0
+    if w_zone:     # 18/12/2026 : la zone prend sa part, les autres blocs gardent leurs proportions
+        poids_blocs = {b: w * (1 - w_zone) for b, w in poids_blocs.items()} | {"zone": w_zone}
     if not club_dans_sim:
         poids_blocs["club"] = 0.0
     somme, poids_dispo = np.zeros(len(j)), np.zeros(len(j))
     for bloc, w in poids_blocs.items():
         source = SIM_SOURCE_PILIERS.get(mode_piliers, "piliers_o") if bloc == "piliers" else bloc
         ech = d["echelles"].get(source)
-        if not ech or np.isnan(ech):
+        if not ech or np.isnan(ech) or source not in dist:
             continue
         rel = dist[source] / ech                           # 1 = ecart de deux joueurs au hasard
+        if w > 0:
+            out[f"sim_{bloc}"] = np.round(100 * 0.5 ** rel, 0)   # affichage : vide si non mesure
+        if bloc in SIM_NEUTRES and np.isfinite(rel[i]):
+            rel = np.where(np.isnan(rel), 1.0, rel)        # candidat sans donnee : ecart moyen
         ok = ~np.isnan(rel)
         somme += np.where(ok, rel, 0.0) * w
         poids_dispo += ok * w
-        if w > 0:
-            out[f"sim_{bloc}"] = np.round(100 * 0.5 ** rel, 0)
     with np.errstate(invalid="ignore", divide="ignore"):
         brute = 100 * 0.5 ** (somme / np.where(poids_dispo > 0, poids_dispo, np.nan))
     # Les piliers sont le coeur de la comparaison : sans eux, pas de similarite.
@@ -4528,7 +4624,8 @@ def profils_similaires(cle: tuple, poids: tuple = POIDS_DEFAUT, mode_piliers: st
     out["ecarts"] = [" · ".join(f"{noms_aff[k]} {ecart[r, k]:+.0f}" for k in top2[r] if absd[r, k] >= 0)
                      for r in range(len(out))]
     out = out[out["playerId"] != cle[0]].dropna(subset=["similarite"])
-    meta = {"qualites": [(noms[k], float(moi_p[k])) for k in ordre], "niveau_club": d["club"][i]}
+    meta = {"qualites": [(noms[k], float(moi_p[k])) for k in ordre], "niveau_club": d["club"][i],
+            "poids": poids_blocs, "zone_ref": bool("zone" in d and np.isfinite(d["zone"][i]).any())}
     return out.sort_values("similarite", ascending=False).reset_index(drop=True), meta
 
 
@@ -4575,7 +4672,17 @@ def section_similaires(j, cle: tuple) -> None:
                          help="Dans la similarité : un club de niveau proche rapproche les deux joueurs "
                               "(20 % du total). En filtre : seuls les clubs de la fourchette choisie restent. "
                               "Ignoré : le niveau du club ne compte pas.")
-    sim, meta = profils_similaires(cle, cle_donnees(), mode, mode_club == SIM_CLUB[0])
+    avec_zone = False
+    if arch in SIM_POIDS_ZONE and HEATMAP_FICHIERS:
+        avec_zone = g3.checkbox(
+            "Tenir compte de la zone de jeu (heatmap)", value=False, key=f"sim_zone_{cle}",
+            help=f"Ajoute la heatmap à la comparaison ({SIM_POIDS_ZONE[arch] * 100:.0f} % du total à ce poste). "
+                 "Cartes comparées en miroir : gauche et droite ramenées du même côté. Heatmaps "
+                 "disponibles depuis 25/26 ; un joueur sans heatmap compte comme un écart moyen. "
+                 "Sous ~600 minutes, une carte reflète surtout quelques matchs.")
+    sim, meta = profils_similaires(cle, cle_donnees(), mode, mode_club == SIM_CLUB[0], zone=avec_zone)
+    if avec_zone and not meta.get("zone_ref", True):
+        g3.caption(f"Pas de heatmap pour {j.nom} sur cette fiche : la zone de jeu ne compte pas.")
     if sim.empty:
         st.caption("Comparaison impossible : les piliers de ce joueur ne sont pas mesurés.")
         return
@@ -4663,7 +4770,9 @@ def section_similaires(j, cle: tuple) -> None:
     if vue.empty:
         st.caption("Aucun joueur ne passe ces filtres.")
         return
-    blocs = [b for b in SIM_POIDS if f"sim_{b}" in vue]
+    poids_eff = meta.get("poids", SIM_POIDS)
+    total_eff = sum(poids_eff.values()) or 1.0
+    blocs = [b for b in poids_eff if f"sim_{b}" in vue]
     qualites = meta.get("qualites", [])
     pct = lambda nom, aide: st.column_config.NumberColumn(nom, format="%.0f", help=aide)    # noqa: E731
     cfg_qualites = {
@@ -4701,7 +4810,7 @@ def section_similaires(j, cle: tuple) -> None:
                 help=f"Les deux piliers où il diffère le plus de {j.nom}, en points de percentile : "
                      "+ = plus haut que lui, − = plus bas."),
             **{f"sim_{b}": pct(SIM_LIBELLES[b], f"Similarité sur ce seul bloc (poids "
-                                                 f"{SIM_POIDS[b] * 100:.0f} % dans le total).") for b in blocs},
+                                                 f"{poids_eff[b] / total_eff * 100:.0f} % dans le total).") for b in blocs},
             "blocs_mesures": st.column_config.NumberColumn(
                 "Blocs mesurés", format="%.0f %%",
                 help="Part du poids total réellement mesurée pour ce joueur : sans données de pression, "
@@ -4721,9 +4830,8 @@ def section_similaires(j, cle: tuple) -> None:
     choix = ev.selection["rows"] if ev and "rows" in ev.selection else []
     if choix and choix[0] < len(vue):
         _resume_similaire(vue.iloc[choix[0]], arch, cle)
-    actifs = [b for b in SIM_POIDS if not (b == "club" and mode_club != SIM_CLUB[0])]
-    total = sum(SIM_POIDS[b] for b in actifs)
-    poids_txt = " · ".join(f"{SIM_LIBELLES[b].lower()} {SIM_POIDS[b] / total * 100:.0f} %" for b in actifs)
+    actifs = [b for b, w in poids_eff.items() if w > 0]
+    poids_txt = " · ".join(f"{SIM_LIBELLES[b].lower()} {poids_eff[b] / total_eff * 100:.0f} %" for b in actifs)
     _nb = lambda v: float(v) if pd.notna(v) else 0.0                                      # noqa: E731
     moi_fiab = min(1.0, _nb(j.minutes) / SIM_MINUTES_PLEINES, _nb(j.matchs) / SIM_MATCHS_PLEINS)
     notes = [f"Comparaison dans le pool **{arch}**, toutes saisons ; un joueur n'apparaît qu'une fois, avec sa "
@@ -4732,6 +4840,9 @@ def section_similaires(j, cle: tuple) -> None:
              "Elle dit que deux joueurs se ressemblent, pas que l'un vaut l'autre. "
              ":material/touch_app: Coche une ligne pour voir sa fiche résumé, poser ses feux et l'envoyer dans une "
              "liste ; « Afficher plus » sous le tableau pour descendre plus loin."]
+    if arch == "NINE" and SIM_PIVOT in donnees_similarite(arch, cle_donnees())["noms_piliers"]:
+        notes.append("**Pivot aérien** : compté comme un pilier de plus. Non mesuré avant 25/26 : "
+                     "il compte alors comme moyen (percentile 50).")
     if moi_fiab < 1:
         notes.insert(0, f":material/warning: **{j.nom} n'a que {j.minutes:.0f} minutes** sur cette fiche : toutes les "
                         "comparaisons sont moins fiables, et les similarités sont resserrées vers 50.")
@@ -4795,7 +4906,7 @@ def _cfg_sim_ref() -> dict:
     return cfg
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
 def sim_reference(arch: str, pid_ref: int, poids: tuple = POIDS_DEFAUT) -> tuple[pd.DataFrame, str | None]:
     """Similarite de chaque ligne du poste au joueur de reference pid_ref (colonnes
     SIM_CLE + saison + sim_ref + pct_ref) et la saison de reference."""

@@ -1663,7 +1663,10 @@
 "fiches côte à côte": "profiles side by side",
 "Tableau comparatif": "Comparison table",
 "Vue Comparer : tableau face à face (5 joueurs au plus).": "Compare view: head-to-head table (up to 5 players).",
-"Packing xG : positions de tir atteintes (par 90 min)": "Packing xG: shooting positions reached (per 90 min)"
+"Packing xG : positions de tir atteintes (par 90 min)": "Packing xG: shooting positions reached (per 90 min)",
+"Zone de jeu": "Playing zone",
+"Tenir compte de la zone de jeu (heatmap)": "Include the playing zone (heatmap)",
+"**Pivot aérien** : compté comme un pilier de plus. Non mesuré avant 25/26 : il compte alors comme moyen (percentile 50).": "**Aerial target play**: counted as one more pillar. Not measured before 25/26: it then counts as average (50th percentile)."
 },
 "f": [
 [
@@ -2509,6 +2512,14 @@
 [
 "Jusqu'à {0} joueurs comparés",
 "Up to {0} players compared"
+],
+[
+"Ajoute la heatmap à la comparaison ({0} % du total à ce poste). Cartes comparées en miroir : gauche et droite ramenées du même côté. Heatmaps disponibles depuis 25/26 ; un joueur sans heatmap compte comme un écart moyen. Sous ~600 minutes, une carte reflète surtout quelques matchs.",
+"Adds the heatmap to the comparison ({0}% of the total in this position). Maps compared as mirror images: left and right brought to the same side. Heatmaps available since 25/26; a player without a heatmap counts as an average gap. Below ~600 minutes, a map mostly reflects a few matches."
+],
+[
+"Pas de heatmap pour {0} sur cette fiche : la zone de jeu ne compte pas.",
+"No heatmap for {0} on this profile: the playing zone does not count."
 ]
 ],
 "r": [
