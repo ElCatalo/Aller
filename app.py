@@ -1516,6 +1516,37 @@ archetype = st.sidebar.selectbox(
     "Poste / archétype", _OPT_ARCH,
     index=1 if "archetype_sel" not in st.session_state else None,
     key="archetype_sel").split(" — ")[0]
+# 18/12/2026 (Alex) : lateraux et ailiers -- tous, ou seulement ceux dont la majorite des minutes
+# (avec ce club, cette saison) est a gauche / a droite (data/cotes_postes.parquet, cotes_postes.py,
+# chaque nuit). AFFICHAGE SEUL : classement, Trier, Alertes, Graphiques, Listes ; fiches et scores
+# inchanges. Une fiche du cote oppose (joueur qui a les deux) est masquee ; egalite = les deux cotes.
+COTES_POSTES = {"FB": ("LEFT_WINGBACK_DEFENDER", "RIGHT_WINGBACK_DEFENDER"),
+                "WG": ("LEFT_WINGER", "RIGHT_WINGER")}
+COTES_FICHIER = next((d / "cotes_postes.parquet" for d in (_ICI / "data", _ICI)
+                      if (d / "cotes_postes.parquet").exists()), None)
+COTES_NOMS = {"tous": "Tous", "gauche": "Gauche", "droit": "Droit"}
+cote = "tous"
+if archetype in COTES_POSTES and COTES_FICHIER is not None:
+    cote = st.sidebar.segmented_control(
+        f"Côté · {ARCHETYPES[archetype]}", list(COTES_NOMS), default="tous", key="cote_sel",
+        format_func=lambda k: tr(COTES_NOMS[k]),
+        help="Gauche / Droit : seulement les joueurs dont la majorité des minutes (avec ce club, cette "
+             "saison) est jouée de ce côté. Ne change que l'affichage (classement, Trier, Alertes, listes) : "
+             "fiches et scores inchangés.") or "tous"
+
+
+@st.cache_data(show_spinner=False)
+def _cotes_table(_signature: str) -> pd.DataFrame:
+    """Cote majoritaire par joueur-club-saison (FB, WG). Signature = date du fichier."""
+    return pd.read_parquet(COTES_FICHIER)
+
+
+def cles_du_cote(arch: str, cote_: str) -> tuple[set, str]:
+    """(playerId, squadId, iterationId) du cote choisi (egalites comprises), poste Impect oppose."""
+    t_ = _cotes_table(str(COTES_FICHIER.stat().st_mtime))
+    t_ = t_[(t_["archetype"] == arch) & t_["cote"].isin([cote_, "egal"])]
+    return (set(zip(t_["playerId"].astype(int), t_["squadId"].astype(int), t_["iterationId"].astype(int))),
+            COTES_POSTES[arch][0 if cote_ == "droit" else 1])
 if VOISINS_DISPO and not MONITORING:
     st.sidebar.toggle(
         ":material/add: Additionner les postes voisins", key="voisins",
@@ -3045,6 +3076,12 @@ if PIVOT_FIABILITE.get(fiab_pivot):
     where.append(PIVOT_FIABILITE[fiab_pivot])
 where += TR_WHERE; params += TR_PARAMS
 where += SCK_WHERE; params += SCK_PARAMS
+if cote != "tous":   # 18/12/2026 : cote majoritaire des lateraux / ailiers (affichage seul)
+    _cotes_chemin = str(COTES_FICHIER).replace("'", "''")
+    where.append(f"(playerId, squadId, iterationId) IN (SELECT playerId, squadId, iterationId "
+                 f"FROM read_parquet('{_cotes_chemin}') WHERE archetype = ? AND cote IN (?, 'egal')) "
+                 f"AND position <> ?")
+    params += [archetype, cote, COTES_POSTES[archetype][0 if cote == "droit" else 1]]
 _exclus = ids_exclus()
 if masquer_exclus and _exclus:
     where.append(f"playerId NOT IN ({','.join('?' * len(_exclus))})"); params += _exclus
@@ -7390,7 +7427,8 @@ def _trier_en_liste(exclus: list[int], ordre: str, conts: list[str]) -> None:
 
 def vue_listes() -> None:
     arch = archetype
-    st.markdown(f"#### Listes · {arch} — {ARCHETYPES[arch]}")
+    st.markdown(f"#### Listes · {arch} — {ARCHETYPES[arch]}"
+                + (f" · {tr(COTES_NOMS[cote]).lower()}" if cote != "tous" else ""))
     _bloc_screening()
     # 10/12/2026 (Alex) : export de tout le tri (tous postes, toutes les listes), pour l'analyse
     # des championnats « non appreciés » (part de Neutre / Pas assez fort par championnat).
@@ -7426,6 +7464,17 @@ def vue_listes() -> None:
         ok = vivant.loc[vivant["pays"].map(continent_de).isin(conts), "playerId"] if not vivant.empty else []
         places = places[places["playerId"].isin(ok)]
         vivant = vivant[vivant["playerId"].isin(ok)] if not vivant.empty else vivant
+        filtre_feux = True
+    # 18/12/2026 (Alex) : cote choisi dans la barre laterale (lateraux, ailiers), d'apres la ligne
+    # affichee ; un joueur absent du build n'a pas de cote et sort de la vue filtree.
+    if cote != "tous":
+        _ok_cote, _oppose = cles_du_cote(arch, cote)
+        _garde = [] if vivant.empty else [
+            int(p_) for p_, s_, i_, pos_ in zip(vivant["playerId"], vivant["squadId"], vivant["iterationId"],
+                                                vivant["position"])
+            if pd.notna(s_) and pd.notna(i_) and (int(p_), int(s_), int(i_)) in _ok_cote and pos_ != _oppose]
+        places = places[places["playerId"].isin(_garde)]
+        vivant = vivant[vivant["playerId"].isin(_garde)] if not vivant.empty else vivant
         filtre_feux = True
     # 26/11/2026 (Alex) : presque toutes les colonnes filtrables (plages pour les nombres et
     # l'annee de fin de contrat, choix multiples pour le texte). Sur la ligne affichee (vivant).

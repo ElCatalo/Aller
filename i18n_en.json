@@ -1677,7 +1677,12 @@
 "à répartir": "to assign",
 "Joueurs pas encore rangés dans un profil (classés avant les sous-listes, ou envoyés depuis Trier, Alertes ou la fiche) : coche-les et déplace-les vers un profil.": "Players not yet assigned to a profile (sorted before the sub-lists, or sent from Sort, Alerts or the profile page): tick them and move them to a profile.",
 "Aucun joueur de cette sous-liste ne correspond aux filtres.": "No player in this sub-list matches the filters.",
-"Sous-liste vide : coche des joueurs plus bas (À répartir) ou dans une autre liste, puis déplace-les ici.": "Empty sub-list: tick players below (To assign) or in another list, then move them here."
+"Sous-liste vide : coche des joueurs plus bas (À répartir) ou dans une autre liste, puis déplace-les ici.": "Empty sub-list: tick players below (To assign) or in another list, then move them here.",
+"Côté · Latéral": "Side · Full-back",
+"Côté · Ailier": "Side · Winger",
+"Gauche": "Left",
+"Droit": "Right",
+"Gauche / Droit : seulement les joueurs dont la majorité des minutes (avec ce club, cette saison) est jouée de ce côté. Ne change que l'affichage (classement, Trier, Alertes, listes) : fiches et scores inchangés.": "Left / Right: only players who played most of their minutes (with this club, this season) on that side. Only changes what is shown (ranking, Sort, Alerts, lists): profiles and scores unchanged."
 },
 "f": [
 [
