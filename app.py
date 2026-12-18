@@ -2172,6 +2172,8 @@ def con_listes():
     c.execute("""CREATE TABLE IF NOT EXISTS tri_listes (
         archetype VARCHAR, playerId BIGINT, categorie VARCHAR, nom VARCHAR, club VARCHAR,
         source VARCHAR, note VARCHAR, ajoute_le TIMESTAMP, modifie_le TIMESTAMP, modifie_par VARCHAR)""")
+    # 18/12/2026 : sous-liste des deux listes de suivi (TRI_SOUS_LISTES), vide = a repartir.
+    c.execute("ALTER TABLE tri_listes ADD COLUMN IF NOT EXISTS sous_liste VARCHAR")
     c.execute("""CREATE TABLE IF NOT EXISTS tri_historique (
         archetype VARCHAR, playerId BIGINT, nom VARCHAR, de VARCHAR, vers VARCHAR,
         quand TIMESTAMP, par VARCHAR)""")
@@ -5932,12 +5934,28 @@ TRI_CATEGORIES = {   # code en base -> (nom de la liste, pictogramme, libelle co
     "neutre": ("Neutre", ":material/radio_button_unchecked:", "Neutre"),
 }
 TRI_A_TRIER = "__a_trier"          # cible « remettre a trier » d'un deplacement
+# 18/12/2026 (Alex) : les deux listes de suivi sont divisees en 3 sous-listes, montrees l'une
+# sous l'autre dans l'onglet de la liste. Colonne sous_liste de tri_listes ; vide = « a repartir »
+# (joueurs classes avant les sous-listes, ou envoyes depuis Trier / Alertes / la fiche).
+TRI_AVEC_SOUS_LISTES = ("tres_interessant", "suivi")
+TRI_SOUS_LISTES = {   # code -> (nom, pictogramme Material, emoji des menus, description)
+    "experience": ("Profil d'expérience", ":material/military_tech:", "🏅",
+                   "Performance assurée : joueur expérimenté, à l'âge déjà avancé, qui apporte tout de suite."),
+    "avenir": ("Profil d'avenir", ":material/trending_up:", "📈",
+               "Joueur souvent jeune, avec encore un cap à franchir dans sa carrière : il le franchira à "
+               "Charleroi."),
+    "union": ("Profil Union", ":material/diamond:", "💎",
+              "Profil atypique sur le CV : de prime abord, pas un joueur que Charleroi recruterait, mais "
+              "ses datas en font une piste intéressante."),
+}
+TRI_SOUS_A_REPARTIR = "__a_repartir"   # section des joueurs sans sous-liste
+TRI_GARDER = "__garder"                # tri_classer : sous-liste gardee entre listes de suivi
 # Fin de saison, pour garder la saison la plus recente d'un joueur :
 # « 26/27 » -> 2027, « 2026 » -> 2026.
 FIN_SAISON_SQL = ("(CASE WHEN saison LIKE '%/%' THEN 2000 + TRY_CAST(split_part(saison, '/', 2) AS INT) "
                   "ELSE TRY_CAST(saison AS INT) END)")
 _TRI_COLS = ["archetype", "playerId", "categorie", "nom", "club", "source", "note",
-             "ajoute_le", "modifie_le", "modifie_par"]
+             "ajoute_le", "modifie_le", "modifie_par", "sous_liste"]
 
 
 # ------------------------------------------------------------ base des listes
@@ -5955,30 +5973,38 @@ def tri_ids_classes(arch: str, tous_postes: bool) -> list[int]:
 
 
 def tri_classer(arch: str, player_id, categorie: str | None, nom=None, club=None,
-                memoriser: bool = True) -> None:
+                memoriser: bool = True, sous_liste: str | None = TRI_GARDER) -> None:
     """Range un joueur dans une liste du poste (categorie None : le remet a trier).
 
     Une seule ligne par (poste, joueur) : le classer ailleurs le deplace. Chaque
     mouvement est journalise (tri_historique) ; le dernier peut etre annule.
+    sous_liste (18/12/2026) : TRI_GARDER garde la sous-liste d'une liste de suivi a
+    l'autre (Tres interessant <-> Suivi) et la vide ailleurs ; sinon code ou None.
     """
     pid = int(player_id)
-    avant = sql_listes("SELECT categorie, nom, club, source, note, ajoute_le FROM tri_listes "
+    avant = sql_listes("SELECT categorie, nom, club, source, note, ajoute_le, sous_liste FROM tri_listes "
                        "WHERE archetype=? AND playerId=?", [arch, pid])
-    cat0, nom0, club0, src0, note0, ajoute0 = avant[0] if avant else (None,) * 6
+    cat0, nom0, club0, src0, note0, ajoute0, sous0 = avant[0] if avant else (None,) * 7
     nom, club = _txt(nom) if nom is not None else nom0, _txt(club) if club is not None else club0
+    if sous_liste == TRI_GARDER:
+        sous_liste = sous0 if categorie in TRI_AVEC_SOUS_LISTES and cat0 in TRI_AVEC_SOUS_LISTES else None
+    if categorie not in TRI_AVEC_SOUS_LISTES:
+        sous_liste = None
     par = st.session_state.get("connecte", "?")
     if memoriser:
         st.session_state["_tri_annuler"] = dict(arch=arch, pid=pid, nom=nom, apres=categorie, avant=cat0,
                                                 nom0=nom0, club0=club0, source0=src0, note0=note0,
-                                                ajoute0=ajoute0)
+                                                ajoute0=ajoute0, sous0=sous0)
     sql_listes("DELETE FROM tri_listes WHERE archetype=? AND playerId=?", [arch, pid])
     if categorie:
         # source 'app' : un joueur deplace a la main n'est plus jamais touche par le fichier Excel.
         sql_listes("INSERT INTO tri_listes (archetype, playerId, categorie, nom, club, source, note, ajoute_le, "
-                   "modifie_le, modifie_par) VALUES (?,?,?,?,?,'app',?,COALESCE(CAST(? AS TIMESTAMP), now()),"
-                   "now(),?)", [arch, pid, categorie, nom, club, note0, ajoute0, par])
-    sql_listes("INSERT INTO tri_historique (archetype, playerId, nom, de, vers, quand, par) "
-               "VALUES (?,?,?,?,?,now(),?)", [arch, pid, nom, cat0, categorie, par])
+                   "modifie_le, modifie_par, sous_liste) VALUES (?,?,?,?,?,'app',?,"
+                   "COALESCE(CAST(? AS TIMESTAMP), now()),now(),?,?)",
+                   [arch, pid, categorie, nom, club, note0, ajoute0, par, sous_liste])
+    if categorie != cat0:   # simple changement de sous-liste : pas un mouvement entre listes
+        sql_listes("INSERT INTO tri_historique (archetype, playerId, nom, de, vers, quand, par) "
+                   "VALUES (?,?,?,?,?,now(),?)", [arch, pid, nom, cat0, categorie, par])
 
 
 def tri_annuler() -> str | None:
@@ -5990,9 +6016,10 @@ def tri_annuler() -> str | None:
     sql_listes("DELETE FROM tri_listes WHERE archetype=? AND playerId=?", [a["arch"], a["pid"]])
     if a["avant"]:
         sql_listes("INSERT INTO tri_listes (archetype, playerId, categorie, nom, club, source, note, ajoute_le, "
-                   "modifie_le, modifie_par) VALUES (?,?,?,?,?,?,?,COALESCE(CAST(? AS TIMESTAMP), now()),"
-                   "now(),?)", [a["arch"], a["pid"], a["avant"], a["nom0"], a["club0"], a["source0"],
-                                a["note0"], a["ajoute0"], par])
+                   "modifie_le, modifie_par, sous_liste) VALUES (?,?,?,?,?,?,?,"
+                   "COALESCE(CAST(? AS TIMESTAMP), now()),now(),?,?)",
+                   [a["arch"], a["pid"], a["avant"], a["nom0"], a["club0"], a["source0"],
+                    a["note0"], a["ajoute0"], par, a.get("sous0")])
     sql_listes("INSERT INTO tri_historique (archetype, playerId, nom, de, vers, quand, par) "
                "VALUES (?,?,?,?,?,now(),?)", [a["arch"], a["pid"], a["nom"], a["apres"], a["avant"],
                                               f"{par} (annulation)"])
@@ -7416,122 +7443,185 @@ def vue_listes() -> None:
                        for code, (nom, p, _) in TRI_CATEGORIES.items()])
     for ong, (code, (nom_cat, picto, _)) in zip(onglets, TRI_CATEGORIES.items()):
         with ong:
-            df = places[places["categorie"] == code]
-            if df.empty:
-                st.info("Aucun joueur de cette liste ne correspond aux filtres des feux." if filtre_feux
-                        else "Liste vide : classe des joueurs depuis Trier ou Alertes.")
+            df_cat = places[places["categorie"] == code]
+            if code not in TRI_AVEC_SOUS_LISTES:
+                _tri_bloc_liste(arch, code, nom_cat, None, df_cat, vivant, filtre_feux, version)
                 continue
-            if not vivant.empty:
-                df = df.merge(vivant, on="playerId", how="left")
-            for c_ in ("nom", "club", "archetype_courant", "squadId", "score"):
-                if c_ not in df:
-                    df[c_] = np.nan
-            df["nom"] = df["nom"].fillna(df["nom_liste"])
-            df["club"] = df["club"].fillna(df["club_liste"])
-            df["evalue"] = np.where(df["archetype_courant"].isna(), tr("absent du build"),
-                                    np.where(df["archetype_courant"] == arch, "",
-                                             tr("évalué en") + " " + df["archetype_courant"].fillna("").astype(str)))
-            df["origine"] = df["source"].map({"excel": "Screening", "app": tr("Plateforme")}).fillna("")
-            df["classe_le"] = pd.to_datetime(df["modifie_le"], errors="coerce")
-            df["note"] = df["note"].fillna("")
-            df = df.sort_values("score", ascending=False, na_position="last").reset_index(drop=True)
-            # 25/11/2026 : 3 feux juste a droite du nom (modifiables ici), pays et niveau
-            # passes a droite, case « ✓ » pour choisir les lignes (le tableau est editable).
-            feux_cols = [f"feu_{c_}" for c_ in TRI_FEUX]   # codes lus avec places, montres en pictos
-            for c_ in feux_cols:
-                df[c_] = df[c_].map(FEUX).astype(object).where(df[c_].map(FEUX).notna(), None)
-            df.insert(0, "choisir", False)
-            # Σ feux retire de l'affichage (Alex, 25/11) : il reste dans le filtre et l'export.
-            df = ajouter_sim_ref(df, arch)   # 09/12/2026 : Sim. <reference du poste> (SIM_REF)
-            colonnes = _colonnes_liste(df)   # 03/12/2026 : liste commune avec Trier en liste
-            ev = st.data_editor(
-                df, hide_index=True, width="stretch", height=min(560, 38 + 35 * len(df)),
-                key=f"tri_liste_{arch}_{code}_{version}", column_order=colonnes,
-                disabled=[c_ for c_ in df.columns if c_ not in ["choisir", *feux_cols]],
-                column_config=_config_colonnes_liste())
-            # Feux changes dans le tableau : enregistres tout de suite, pour tous les comptes.
-            n_feux = 0
-            for c_ in TRI_FEUX:
-                k_ = f"feu_{c_}"
-                for i in np.flatnonzero((ev[k_].fillna("") != df[k_].fillna("")).to_numpy()):
-                    tri_feu_poser(df.iloc[i]["playerId"], c_, FEU_DE_PICTO.get(ev.iloc[i][k_]))
-                    n_feux += 1
-            if n_feux:
-                st.rerun()    # total des feux et filtres recalcules avec le nouveau feu
-            sel = [int(i) for i in np.flatnonzero(ev["choisir"].fillna(False).astype(bool).to_numpy())]
-            ids_sel = [int(df.iloc[i]["playerId"]) for i in sel]
-            a1, a2, a3, a4 = st.columns([2, 1.1, 1.1, 1.3], vertical_alignment="bottom")
-            cibles = [c_ for c_ in TRI_CATEGORIES if c_ != code] + [TRI_A_TRIER]
-            dest = a1.selectbox(
-                "Déplacer la sélection vers", cibles, key=f"tri_dest_{arch}_{code}",
-                format_func=lambda c_: (tr("↩ Remettre à trier") if c_ == TRI_A_TRIER
-                                        else tr(TRI_CATEGORIES[c_][0])))   # menu : pas d'icone Material
-            if a2.button(f"Déplacer ({len(ids_sel)})", key=f"tri_dep_{arch}_{code}", disabled=not ids_sel,
-                         width="stretch", help="Coche une ou plusieurs lignes du tableau."):
-                for pid in ids_sel:
-                    tri_classer(arch, pid, None if dest == TRI_A_TRIER else dest, memoriser=False)
-                st.session_state["_tri_version"] = version + 1
-                st.session_state["_message_listes"] = (
-                    f"{len(ids_sel)} joueur{'s' if len(ids_sel) > 1 else ''} → "
-                    + tr("à trier" if dest == TRI_A_TRIER else TRI_CATEGORIES[dest][0]))
-                st.rerun()
-            if a3.button(":material/description: Ouvrir la fiche", key=f"tri_ouv_{arch}_{code}", width="stretch",
-                         disabled=len(sel) != 1 or pd.isna(df.iloc[sel[0]]["squadId"]) if sel else True):
-                _tri_ouvrir(df.iloc[sel[0]])
-            a4.download_button("Exporter la liste (Excel)",
-                               en_excel(ev[[c_ for c_ in colonnes if c_ != "choisir"] + ["feux_total"]],
-                                        nom_cat[:31]),
-                               f"liste_{arch}_{code}.xlsx", key=f"tri_xls_{arch}_{code}", width="stretch")
-            if len(sel) == 1:
-                r = df.iloc[sel[0]]
-                n1, n2 = st.columns([5, 1], vertical_alignment="bottom")
-                note = n1.text_input(f"Note sur {r['nom']}", value=r["note"],
-                                     key=f"tri_note_{arch}_{int(r['playerId'])}")
-                if n2.button("Enregistrer", key=f"tri_note_ok_{arch}_{code}", width="stretch"):
-                    tri_noter(arch, r["playerId"], note)
-                    st.session_state["_tri_version"] = version + 1
-                    st.session_state["_message_listes"] = f"Note enregistrée : {r['nom']}"
-                    st.rerun()
-                # 26/11/2026 (Alex, cas Ibrahim Kanaté) : changer le joueur de poste, meme liste,
-                # note conservee. Son profil suit alors le nouveau poste (tri_enrichir).
-                p1, p2 = st.columns([5, 1], vertical_alignment="bottom")
-                autre = p1.selectbox("Changer de poste (même liste)", [a for a in ARCHETYPES if a != arch],
-                                     key=f"tri_poste_{arch}_{code}",
-                                     format_func=lambda a: f"{a} — {tr(ARCHETYPES[a])}")
-                if p2.button("Changer", key=f"tri_poste_ok_{arch}_{code}", width="stretch"):
-                    tri_classer(autre, r["playerId"], code, r["nom"], r["club"], memoriser=False)
-                    if r["note"]:
-                        tri_noter(autre, r["playerId"], r["note"])
-                    tri_classer(arch, r["playerId"], None, memoriser=False)
-                    st.session_state["_tri_version"] = version + 1
-                    st.session_state["_message_listes"] = f"{r['nom']} → {autre}"
-                    st.rerun()
-                # 26/11/2026 (Alex) : une ligne cochee -> sa fiche resume sous le tableau
-                # (ligne « vivante » du build, la meme que celle qui alimente le tableau).
-                if not vivant.empty:
-                    _v = vivant[vivant["playerId"] == r["playerId"]]
-                    if not _v.empty:
-                        fiche_resume(_v.iloc[0], f"liste_{code}")
-            elif len(sel) > 1 and not vivant.empty:
-                # 14/12/2026 (Alex) : plusieurs lignes cochees -> leurs fiches resume l'une sous l'autre.
-                _rs = [df.iloc[i] for i in sel]
-                _vs = [vivant[vivant["playerId"] == r_["playerId"]] for r_ in _rs]
-                _vs = [v_.iloc[0] for v_ in _vs if not v_.empty]
-                c_a, c_b = st.columns([3, 1], vertical_alignment="center")
-                c_a.markdown(f"##### {len(_vs)} " + tr("fiches côte à côte"))
-                _cles = [(int(v_.playerId), int(v_.squadId), int(v_.iterationId), v_.position, v_.archetype_courant)
-                         for v_ in _vs if pd.notna(v_.squadId)][:CMP_MAX]
-                if c_b.button(":material/compare_arrows: " + tr("Tableau comparatif"), key=f"tri_cmp_{arch}_{code}",
-                              width="stretch", disabled=len(_cles) < 2,
-                              help=tr("Vue Comparer : tableau face à face (5 joueurs au plus).")):
-                    st.query_params["comparer"] = "|".join(_cle_texte(c_) for c_ in _cles)
-                    st.rerun()
-                for v_ in _vs:
-                    fiche_resume(v_, f"liste_{code}_multi")
+            # 18/12/2026 (Alex) : 3 sous-listes l'une sous l'autre, puis les joueurs a repartir.
+            sous = df_cat["sous_liste"].where(df_cat["sous_liste"].isin(list(TRI_SOUS_LISTES)),
+                                              TRI_SOUS_A_REPARTIR)
+            for i_, (s_code, (s_nom, s_picto, _e, s_desc)) in enumerate(TRI_SOUS_LISTES.items()):
+                if i_:
+                    st.divider()
+                df_s = df_cat[sous == s_code]
+                st.markdown(f"##### {s_picto} {tr(s_nom)} ({len(df_s)})")
+                st.caption(tr(s_desc))
+                _tri_bloc_liste(arch, code, nom_cat, s_code, df_s, vivant, filtre_feux, version)
+            df_r = df_cat[sous == TRI_SOUS_A_REPARTIR]
+            if not df_r.empty:
+                st.divider()
+                st.markdown(f"##### :material/inbox: {tr('À répartir')} ({len(df_r)})")
+                st.caption(tr("Joueurs pas encore rangés dans un profil (classés avant les sous-listes, ou "
+                              "envoyés depuis Trier, Alertes ou la fiche) : coche-les et déplace-les vers un "
+                              "profil."))
+                _tri_bloc_liste(arch, code, nom_cat, TRI_SOUS_A_REPARTIR, df_r, vivant, filtre_feux, version)
+
+
+def _tri_cibles(code: str, sous: str | None) -> list[str]:
+    """18/12/2026 : destinations d'un deplacement, « liste » ou « liste|sous-liste ».
+
+    Les sous-listes de la liste courante d'abord, puis les autres listes (celles de
+    suivi par sous-liste), puis « remettre a trier ».
+    """
+    ordre = sorted(TRI_CATEGORIES, key=lambda c_: c_ != code)
+    cibles = []
+    for c_ in ordre:
+        if c_ in TRI_AVEC_SOUS_LISTES:
+            cibles += [f"{c_}|{s_}" for s_ in [*TRI_SOUS_LISTES, TRI_SOUS_A_REPARTIR]
+                       if (c_, s_) != (code, sous)]
+        elif c_ != code:
+            cibles.append(c_)
+    return cibles + [TRI_A_TRIER]
+
+
+def _tri_cible_nom(cible: str) -> str:
+    """Libelle d'une destination (menus : emojis, pas d'icone Material)."""
+    if cible == TRI_A_TRIER:
+        return tr("↩ Remettre à trier")
+    cat, _, sous = cible.partition("|")
+    nom = tr(TRI_CATEGORIES[cat][0])
+    if sous in TRI_SOUS_LISTES:
+        return f"{nom} › {TRI_SOUS_LISTES[sous][2]} {tr(TRI_SOUS_LISTES[sous][0])}"
+    return f"{nom} › {tr('à répartir')}" if sous else nom
+
+
+def _tri_bloc_liste(arch: str, code: str, nom_cat: str, sous: str | None, df: pd.DataFrame,
+                    vivant: pd.DataFrame, filtre_feux: bool, version: int) -> None:
+    """Tableau d'une liste (ou d'une sous-liste, 18/12/2026) : feux, deplacement, note, poste, fiches."""
+    sk = f"_{sous}" if sous else ""   # cles de widgets propres a chaque sous-liste
+    if df.empty:
+        if sous:
+            st.info(tr("Aucun joueur de cette sous-liste ne correspond aux filtres.") if filtre_feux
+                    else tr("Sous-liste vide : coche des joueurs plus bas (À répartir) ou dans une autre liste, "
+                            "puis déplace-les ici."))
+        else:
+            st.info("Aucun joueur de cette liste ne correspond aux filtres des feux." if filtre_feux
+                    else "Liste vide : classe des joueurs depuis Trier ou Alertes.")
+        return
+    if not vivant.empty:
+        df = df.merge(vivant, on="playerId", how="left")
+    for c_ in ("nom", "club", "archetype_courant", "squadId", "score"):
+        if c_ not in df:
+            df[c_] = np.nan
+    df["nom"] = df["nom"].fillna(df["nom_liste"])
+    df["club"] = df["club"].fillna(df["club_liste"])
+    df["evalue"] = np.where(df["archetype_courant"].isna(), tr("absent du build"),
+                            np.where(df["archetype_courant"] == arch, "",
+                                     tr("évalué en") + " " + df["archetype_courant"].fillna("").astype(str)))
+    df["origine"] = df["source"].map({"excel": "Screening", "app": tr("Plateforme")}).fillna("")
+    df["classe_le"] = pd.to_datetime(df["modifie_le"], errors="coerce")
+    df["note"] = df["note"].fillna("")
+    df = df.sort_values("score", ascending=False, na_position="last").reset_index(drop=True)
+    # 25/11/2026 : 3 feux juste a droite du nom (modifiables ici), pays et niveau
+    # passes a droite, case « ✓ » pour choisir les lignes (le tableau est editable).
+    feux_cols = [f"feu_{c_}" for c_ in TRI_FEUX]   # codes lus avec places, montres en pictos
+    for c_ in feux_cols:
+        df[c_] = df[c_].map(FEUX).astype(object).where(df[c_].map(FEUX).notna(), None)
+    df.insert(0, "choisir", False)
+    # Σ feux retire de l'affichage (Alex, 25/11) : il reste dans le filtre et l'export.
+    df = ajouter_sim_ref(df, arch)   # 09/12/2026 : Sim. <reference du poste> (SIM_REF)
+    colonnes = _colonnes_liste(df)   # 03/12/2026 : liste commune avec Trier en liste
+    ev = st.data_editor(
+        df, hide_index=True, width="stretch", height=min(560, 38 + 35 * len(df)),
+        key=f"tri_liste_{arch}_{code}{sk}_{version}", column_order=colonnes,
+        disabled=[c_ for c_ in df.columns if c_ not in ["choisir", *feux_cols]],
+        column_config=_config_colonnes_liste())
+    # Feux changes dans le tableau : enregistres tout de suite, pour tous les comptes.
+    n_feux = 0
+    for c_ in TRI_FEUX:
+        k_ = f"feu_{c_}"
+        for i in np.flatnonzero((ev[k_].fillna("") != df[k_].fillna("")).to_numpy()):
+            tri_feu_poser(df.iloc[i]["playerId"], c_, FEU_DE_PICTO.get(ev.iloc[i][k_]))
+            n_feux += 1
+    if n_feux:
+        st.rerun()    # total des feux et filtres recalcules avec le nouveau feu
+    sel = [int(i) for i in np.flatnonzero(ev["choisir"].fillna(False).astype(bool).to_numpy())]
+    ids_sel = [int(df.iloc[i]["playerId"]) for i in sel]
+    a1, a2, a3, a4 = st.columns([2, 1.1, 1.1, 1.3], vertical_alignment="bottom")
+    cibles = _tri_cibles(code, sous)   # 18/12/2026 : sous-listes de la meme liste en tete
+    dest = a1.selectbox("Déplacer la sélection vers", cibles, key=f"tri_dest_{arch}_{code}{sk}",
+                        format_func=_tri_cible_nom)   # menu : pas d'icone Material (emojis)
+    if a2.button(f"Déplacer ({len(ids_sel)})", key=f"tri_dep_{arch}_{code}{sk}", disabled=not ids_sel,
+                 width="stretch", help="Coche une ou plusieurs lignes du tableau."):
+        cat_d, _, sous_d = dest.partition("|")
+        for pid in ids_sel:
+            if cat_d == TRI_A_TRIER:
+                tri_classer(arch, pid, None, memoriser=False)
             else:
-                st.caption("Coche des lignes (✓) pour les déplacer ; une seule ligne pour ouvrir sa fiche ou la "
-                           "noter. Feux : clique une case 🟢🟠🔴 pour la remplir ; enregistré pour tous les comptes, "
-                           "modifiable aussi depuis la fiche complète du joueur.")
+                tri_classer(arch, pid, cat_d, memoriser=False,
+                            sous_liste=sous_d if sous_d in TRI_SOUS_LISTES else None)
+        st.session_state["_tri_version"] = version + 1
+        st.session_state["_message_listes"] = (
+            f"{len(ids_sel)} joueur{'s' if len(ids_sel) > 1 else ''} → " + _tri_cible_nom(dest))
+        st.rerun()
+    if a3.button(":material/description: Ouvrir la fiche", key=f"tri_ouv_{arch}_{code}{sk}", width="stretch",
+                 disabled=len(sel) != 1 or pd.isna(df.iloc[sel[0]]["squadId"]) if sel else True):
+        _tri_ouvrir(df.iloc[sel[0]])
+    a4.download_button("Exporter la liste (Excel)",
+                       en_excel(ev[[c_ for c_ in colonnes if c_ != "choisir"] + ["feux_total"]],
+                                nom_cat[:31]),
+                       f"liste_{arch}_{code}{sk}.xlsx", key=f"tri_xls_{arch}_{code}{sk}", width="stretch")
+    if len(sel) == 1:
+        r = df.iloc[sel[0]]
+        n1, n2 = st.columns([5, 1], vertical_alignment="bottom")
+        note = n1.text_input(f"Note sur {r['nom']}", value=r["note"],
+                             key=f"tri_note_{arch}_{int(r['playerId'])}")
+        if n2.button("Enregistrer", key=f"tri_note_ok_{arch}_{code}{sk}", width="stretch"):
+            tri_noter(arch, r["playerId"], note)
+            st.session_state["_tri_version"] = version + 1
+            st.session_state["_message_listes"] = f"Note enregistrée : {r['nom']}"
+            st.rerun()
+        # 26/11/2026 (Alex, cas Ibrahim Kanaté) : changer le joueur de poste, meme liste,
+        # note conservee. Son profil suit alors le nouveau poste (tri_enrichir).
+        p1, p2 = st.columns([5, 1], vertical_alignment="bottom")
+        autre = p1.selectbox("Changer de poste (même liste)", [a for a in ARCHETYPES if a != arch],
+                             key=f"tri_poste_{arch}_{code}{sk}",
+                             format_func=lambda a: f"{a} — {tr(ARCHETYPES[a])}")
+        if p2.button("Changer", key=f"tri_poste_ok_{arch}_{code}{sk}", width="stretch"):
+            tri_classer(autre, r["playerId"], code, r["nom"], r["club"], memoriser=False,
+                    sous_liste=r["sous_liste"] if pd.notna(r["sous_liste"]) else None)
+            if r["note"]:
+                tri_noter(autre, r["playerId"], r["note"])
+            tri_classer(arch, r["playerId"], None, memoriser=False)
+            st.session_state["_tri_version"] = version + 1
+            st.session_state["_message_listes"] = f"{r['nom']} → {autre}"
+            st.rerun()
+        # 26/11/2026 (Alex) : une ligne cochee -> sa fiche resume sous le tableau
+        # (ligne « vivante » du build, la meme que celle qui alimente le tableau).
+        if not vivant.empty:
+            _v = vivant[vivant["playerId"] == r["playerId"]]
+            if not _v.empty:
+                fiche_resume(_v.iloc[0], f"liste_{code}{sk}")
+    elif len(sel) > 1 and not vivant.empty:
+        # 14/12/2026 (Alex) : plusieurs lignes cochees -> leurs fiches resume l'une sous l'autre.
+        _rs = [df.iloc[i] for i in sel]
+        _vs = [vivant[vivant["playerId"] == r_["playerId"]] for r_ in _rs]
+        _vs = [v_.iloc[0] for v_ in _vs if not v_.empty]
+        c_a, c_b = st.columns([3, 1], vertical_alignment="center")
+        c_a.markdown(f"##### {len(_vs)} " + tr("fiches côte à côte"))
+        _cles = [(int(v_.playerId), int(v_.squadId), int(v_.iterationId), v_.position, v_.archetype_courant)
+                 for v_ in _vs if pd.notna(v_.squadId)][:CMP_MAX]
+        if c_b.button(":material/compare_arrows: " + tr("Tableau comparatif"), key=f"tri_cmp_{arch}_{code}{sk}",
+                      width="stretch", disabled=len(_cles) < 2,
+                      help=tr("Vue Comparer : tableau face à face (5 joueurs au plus).")):
+            st.query_params["comparer"] = "|".join(_cle_texte(c_) for c_ in _cles)
+            st.rerun()
+        for v_ in _vs:
+            fiche_resume(v_, f"liste_{code}{sk}_multi")
+    else:
+        st.caption("Coche des lignes (✓) pour les déplacer ; une seule ligne pour ouvrir sa fiche ou la "
+                   "noter. Feux : clique une case 🟢🟠🔴 pour la remplir ; enregistré pour tous les comptes, "
+                   "modifiable aussi depuis la fiche complète du joueur.")
 
 
 # ============================================================================

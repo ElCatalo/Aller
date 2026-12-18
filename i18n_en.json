@@ -1666,7 +1666,18 @@
 "Packing xG : positions de tir atteintes (par 90 min)": "Packing xG: shooting positions reached (per 90 min)",
 "Zone de jeu": "Playing zone",
 "Tenir compte de la zone de jeu (heatmap)": "Include the playing zone (heatmap)",
-"**Pivot aérien** : compté comme un pilier de plus. Non mesuré avant 25/26 : il compte alors comme moyen (percentile 50).": "**Aerial target play**: counted as one more pillar. Not measured before 25/26: it then counts as average (50th percentile)."
+"**Pivot aérien** : compté comme un pilier de plus. Non mesuré avant 25/26 : il compte alors comme moyen (percentile 50).": "**Aerial target play**: counted as one more pillar. Not measured before 25/26: it then counts as average (50th percentile).",
+"Profil d'expérience": "Experienced profile",
+"Profil d'avenir": "Future profile",
+"Profil Union": "Union profile",
+"Performance assurée : joueur expérimenté, à l'âge déjà avancé, qui apporte tout de suite.": "Guaranteed performance: an experienced, older player who delivers straight away.",
+"Joueur souvent jeune, avec encore un cap à franchir dans sa carrière : il le franchira à Charleroi.": "Often a young player with a step still to take in his career: he will take it at Charleroi.",
+"Profil atypique sur le CV : de prime abord, pas un joueur que Charleroi recruterait, mais ses datas en font une piste intéressante.": "Unusual CV: at first sight not a player Charleroi would sign, but his data make him an interesting lead.",
+"À répartir": "To assign",
+"à répartir": "to assign",
+"Joueurs pas encore rangés dans un profil (classés avant les sous-listes, ou envoyés depuis Trier, Alertes ou la fiche) : coche-les et déplace-les vers un profil.": "Players not yet assigned to a profile (sorted before the sub-lists, or sent from Sort, Alerts or the profile page): tick them and move them to a profile.",
+"Aucun joueur de cette sous-liste ne correspond aux filtres.": "No player in this sub-list matches the filters.",
+"Sous-liste vide : coche des joueurs plus bas (À répartir) ou dans une autre liste, puis déplace-les ici.": "Empty sub-list: tick players below (To assign) or in another list, then move them here."
 },
 "f": [
 [
