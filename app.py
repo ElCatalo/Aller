@@ -1238,6 +1238,11 @@ def en_excel(df: pd.DataFrame, feuille: str) -> bytes:
     for c in d.columns:      # Excel refuse les dates avec fuseau horaire
         if isinstance(d[c].dtype, pd.DatetimeTZDtype):
             d[c] = d[c].dt.tz_localize(None)
+        # 19/12/2026 : cases-listes (feux des listes = [code] depuis le 18/12) -> texte. pd.notna(liste)
+        # plantait (ValueError) ; un code de feu devient sa pastille, lisible dans Excel.
+        elif d[c].dtype == object and d[c].map(lambda v: isinstance(v, (list, tuple, set, np.ndarray))).any():
+            d[c] = d[c].map(lambda v: " ".join(FEUX.get(str(x), str(x)) for x in v)
+                            if isinstance(v, (list, tuple, set, np.ndarray)) else v)
     # Nom de feuille : 31 caracteres au plus, sans  [ ] : * ? / \
     feuille = re.sub(r"[\[\]:*?/\\]", " ", feuille)
     feuille = re.sub(r" +", " ", feuille).strip()[:31].strip() or "Export"
