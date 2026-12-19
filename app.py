@@ -534,6 +534,8 @@ code,kbd{font-family:var(--mono);font-size:.82em;background:var(--surbrillance);
 /* 14/12/2026 : bouton « Très intéressant » du tri = secondaire, etoile + bordure vertes */
 [class*="st-key-tri_btn_"][class*="_tres_interessant_"] button,[class*="st-key-sim_tri_"][class*="_tres_interessant_"] button{border-color:#1a9850!important;}
 [class*="st-key-tri_btn_"][class*="_tres_interessant_"] button span[data-testid="stIconMaterial"],[class*="st-key-sim_tri_"][class*="_tres_interessant_"] button span[data-testid="stIconMaterial"]{color:#1a9850!important;}
+/* 20/12/2026 : boutons du tri qui ouvrent le choix de la sous-liste = memes boutons, sans chevron */
+[class*="st-key-tri_btn_"] [data-testid="stPopoverButton"] div[aria-hidden="true"]{display:none!important;}
 /* 14/12/2026 : boutons primary = fond noir ET texte blanc (selecteur data-testid des Streamlit recents) */
 [data-testid="stBaseButton-primary"],[data-testid="stBaseButton-primaryFormSubmit"]{background:var(--encre)!important;border-color:var(--encre)!important;color:var(--papier)!important;}
 [data-testid="stBaseButton-primary"] *,[data-testid="stBaseButton-primaryFormSubmit"] *{color:var(--papier)!important;}
@@ -7221,11 +7223,33 @@ def _carte_minimale(m) -> None:
                 "position pour être évalué par le scoring de saison.")
 
 
+def _bouton_sous_listes(col, j, ctx: str, code: str) -> None:
+    """20/12/2026 (Alex) : bouton d'une liste de suivi -> choix de la sous-liste, puis envoi.
+
+    Menu ouvert par le navigateur, sans relancer la page. « À répartir » = sans sous-liste.
+    """
+    nom, picto, court = TRI_CATEGORIES[code]
+    pid = int(j.playerId)
+    with col.popover(f"{picto} {tr(court)}", key=f"tri_btn_{ctx}_{code}_{pid}", width="stretch",
+                     help=f"Envoyer dans « {tr(nom)} »"):
+        choix = [(s, p, n, d) for s, (n, p, _e, d) in TRI_SOUS_LISTES.items()]
+        choix.append((TRI_SOUS_A_REPARTIR, ":material/inbox:", "À répartir", "Choisir le profil plus tard."))
+        for s, p, n, d in choix:
+            if st.button(f"{p} {tr(n)}", key=f"tri_sous_{ctx}_{code}_{s}_{pid}", width="stretch", help=d):
+                tri_classer(archetype, pid, code, j.nom, j.club,
+                            sous_liste=s if s in TRI_SOUS_LISTES else None)
+                st.session_state["_message_listes"] = f"{j.nom} → {_tri_cible_nom(f'{code}|{s}')}"
+                st.rerun()
+
+
 def _boutons_tri(j, ctx: str, fiche: bool = True) -> None:
     """Les feux, puis les 5 listes, Passer, Annuler et Fiche complete."""
     bloc_feux(j.playerId, f"tri_{ctx}_{int(j.playerId)}", hors_liste=True)
     cols = st.columns([1.25, 0.9, 1, 1.15, 0.85, 0.85, 0.9, 1])
     for col, (code, (nom, picto, court)) in zip(cols, TRI_CATEGORIES.items()):
+        if code in TRI_AVEC_SOUS_LISTES:
+            _bouton_sous_listes(col, j, ctx, code)
+            continue
         if col.button(f"{picto} {tr(court)}", key=f"tri_btn_{ctx}_{code}_{int(j.playerId)}", width="stretch",
                       type="secondary",
                       help=f"Envoyer dans « {tr(nom)} »"):
@@ -7541,16 +7565,18 @@ def _trier_en_liste(exclus: list[int], ordre: str, conts: list[str]) -> None:
     feu_saisie_tableau(df, codes, ev, f"aclasser_{arch}")
     sel = sorted(int(i) for i in ev.selection.rows)
     a1, a2, a3, a4 = st.columns([2, 1.1, 1.1, 1.3], vertical_alignment="bottom")
-    dest = a1.selectbox("Envoyer la sélection vers", list(TRI_CATEGORIES), key=f"tri_lot_dest_{arch}",
-                        format_func=lambda c_: tr(TRI_CATEGORIES[c_][0]))
+    dest = a1.selectbox("Envoyer la sélection vers", _tri_cibles("", None)[:-1], key=f"tri_lot_dest_{arch}",
+                        format_func=_tri_cible_nom)   # sous-listes (20/12/2026), sans « remettre à trier »
     if a2.button(f"Envoyer ({len(sel)})", key=f"tri_lot_ok_{arch}", disabled=not sel, width="stretch",
                  type="primary", help="Coche une ou plusieurs lignes du tableau."):
+        cat_d, _, sous_d = dest.partition("|")
         for i in sel:
             r = df.iloc[i]
-            tri_classer(arch, r["playerId"], dest, r["nom"], r["club"], memoriser=False)
+            tri_classer(arch, r["playerId"], cat_d, r["nom"], r["club"], memoriser=False,
+                        sous_liste=sous_d if sous_d in TRI_SOUS_LISTES else None)
         st.session_state["_tri_lot"] = dict(arch=arch, ids=[int(df.iloc[i]["playerId"]) for i in sel])
         st.session_state["_tri_version"] = version + 1
-        st.session_state["_message_listes"] = f"{len(sel)} joueur(s) → {tr(TRI_CATEGORIES[dest][0])}"
+        st.session_state["_message_listes"] = f"{len(sel)} joueur(s) → {_tri_cible_nom(dest)}"
         st.rerun()
     lot = st.session_state.get("_tri_lot")
     lot = lot if lot and lot["arch"] == arch else None
