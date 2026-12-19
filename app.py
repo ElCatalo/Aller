@@ -1240,6 +1240,8 @@ def en_excel(df: pd.DataFrame, feuille: str) -> bytes:
             d[c] = d[c].dt.tz_localize(None)
         # 19/12/2026 : cases-listes (feux des listes = [code] depuis le 18/12) -> texte. pd.notna(liste)
         # plantait (ValueError) ; un code de feu devient sa pastille, lisible dans Excel.
+        elif str(c).startswith("feu_"):   # 19/12 : codes de feux (V3) -> pastilles
+            d[c] = d[c].map(lambda v: FEUX.get(v, v) if isinstance(v, str) else v)
         elif d[c].dtype == object and d[c].map(lambda v: isinstance(v, (list, tuple, set, np.ndarray))).any():
             d[c] = d[c].map(lambda v: " ".join(FEUX.get(str(x), str(x)) for x in v)
                             if isinstance(v, (list, tuple, set, np.ndarray)) else v)
@@ -6125,30 +6127,61 @@ def feu_md(critere: str, code: str) -> str:
     return f":{FEU_COULEUR[code]}[{FEU_PICTOS[critere][0]}]"
 
 
-def feu_cellule(code) -> list:
-    """Case de tableau d'un feu : [code] ou [] (colonne MultiselectColumn coloree)."""
-    return [code] if isinstance(code, str) and code in FEUX else []
+# 19/12/2026 (Alex) : V3 des tableaux. Une case de tableau ne sait afficher ni icone Material ni couleur
+# dans un menu : la case est donc une IMAGE (memes icones que la fiche : contours extraits de la police
+# Material Symbols Rounded livree avec Streamlit, grille 960), coloree selon le feu, grise si vide.
+# La saisie se fait par un clic sur la case -> barre sous le tableau (feu_saisie_tableau).
+FEU_SVG = {   # critere -> chemin SVG (viewBox 0 0 960 960)
+    "faisabilite": "M600 840Q482 840 390.0 773.0Q298 706 260 600H160Q143 600 131.5 588.5Q120 577 120.0 560.0Q120 543 131.5 531.5Q143 520 160 520H242Q239 496 239.5 475.5Q240 455 242 440H160Q143 440 131.5 428.5Q120 417 120.0 400.0Q120 383 131.5 371.5Q143 360 160 360H260Q298 254 390.0 187.0Q482 120 600 120Q658 120 710.5 137.0Q763 154 808 186Q822 196 823.0 212.5Q824 229 812 240Q800 252 783.0 252.5Q766 253 752 244Q719 223 680.5 211.5Q642 200 600 200Q515 200 448.0 244.5Q381 289 347 360H560Q577 360 588.5 371.5Q600 383 600.0 400.0Q600 417 588.5 428.5Q577 440 560 440H323Q319 467 320.0 487.5Q321 508 323 520H560Q577 520 588.5 531.5Q600 543 600.0 560.0Q600 577 588.5 588.5Q577 600 560 600H347Q381 671 448.0 715.5Q515 760 600 760Q642 760 680.5 748.0Q719 736 752 715Q766 706 783.0 707.0Q800 708 812 720Q824 731 823.0 747.5Q822 764 808 774Q763 806 710.5 823.0Q658 840 600 840Z",
+    "profil_data": "M680 800Q663 800 651.5 788.5Q640 777 640 760V560Q640 543 651.5 531.5Q663 520 680 520H760Q777 520 788.5 531.5Q800 543 800 560V760Q800 777 788.5 788.5Q777 800 760 800ZM440 800Q423 800 411.5 788.5Q400 777 400 760V200Q400 183 411.5 171.5Q423 160 440 160H520Q537 160 548.5 171.5Q560 183 560 200V760Q560 777 548.5 788.5Q537 800 520 800ZM200 800Q183 800 171.5 788.5Q160 777 160 760V400Q160 383 171.5 371.5Q183 360 200 360H280Q297 360 308.5 371.5Q320 383 320 400V760Q320 777 308.5 788.5Q297 800 280 800Z",
+    "step_jpl": "M320 800Q303 800 291.5 788.5Q280 777 280.0 760.0Q280 743 291.5 731.5Q303 720 320 720H640Q657 720 668.5 731.5Q680 743 680.0 760.0Q680 777 668.5 788.5Q657 800 640 800ZM440 600V313L364 388Q353 399 336.5 399.5Q320 400 308 388Q297 377 297.0 360.0Q297 343 308 332L452 188Q458 182 465.0 179.5Q472 177 480.0 177.0Q488 177 495.0 179.5Q502 182 508 188L652 332Q663 343 663.5 359.5Q664 376 652 388Q641 399 624.0 399.0Q607 399 596 388L520 313V600Q520 617 508.5 628.5Q497 640 480.0 640.0Q463 640 451.5 628.5Q440 617 440 600Z",
+}
+FEU_GRIS = "#CBD5E1"   # case sans feu : icone en gris clair (invite a cliquer)
 
 
-def _feu_liste(x) -> list:
-    if x is None or (isinstance(x, float) and pd.isna(x)):
-        return []
-    return [x] if isinstance(x, str) else list(x)
+@functools.lru_cache(maxsize=16)
+def feu_image(critere: str, code) -> str:
+    """Case de tableau d'un feu : image SVG (data URI) de l'icone du critere, coloree selon le feu."""
+    import base64
+    coul = FEU_HEX.get(code, FEU_GRIS) if isinstance(code, str) else FEU_GRIS
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 960" width="24" height="24">'
+           f'<path fill="{coul}" d="{FEU_SVG[critere]}"/></svg>')
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
 
 
-def feux_modifies(df: pd.DataFrame, ev: pd.DataFrame) -> list[tuple[int, str, str | None]]:
-    """Feux changes dans un tableau edite : (ligne, critere, nouveau code ou None).
-    La case accepte plusieurs etiquettes : la derniere ajoutee l'emporte (un seul feu par critere)."""
-    out = []
-    for c_ in TRI_FEUX:
-        k_ = f"feu_{c_}"
-        for i in range(len(df)):
-            avant, apres = _feu_liste(df.iloc[i][k_]), _feu_liste(ev.iloc[i][k_])
-            if avant == apres:
-                continue
-            nouveaux = [x for x in apres if x not in avant]
-            out.append((i, c_, nouveaux[-1] if nouveaux else (apres[-1] if apres else None)))
-    return out
+def feux_en_images(df: pd.DataFrame) -> pd.DataFrame:
+    """Colonnes feu_<critere> (codes) -> images ; rend les codes (copie) pour la saisie et l'export."""
+    codes = df[[f"feu_{c}" for c in TRI_FEUX]].copy()
+    for c in TRI_FEUX:
+        df[f"feu_{c}"] = codes[f"feu_{c}"].map(lambda v, c_=c: feu_image(c_, v if v in FEUX else None))
+    return codes
+
+
+def _feu_saisie_change(pid: int, critere: str, cle_w: str) -> None:
+    tri_feu_poser(pid, critere, st.session_state.get(cle_w))
+    # Nouvelle cle de tableau : la case cliquee se deselectionne, la barre se referme.
+    st.session_state["_tri_version"] = st.session_state.get("_tri_version", 0) + 1
+
+
+def feu_saisie_tableau(df: pd.DataFrame, codes: pd.DataFrame, ev, cle: str) -> None:
+    """Barre de saisie d'un feu sous un tableau : affichee quand la case cliquee est une case de feu."""
+    cases = list(getattr(getattr(ev, "selection", None), "cells", None) or [])
+    if not cases:
+        return
+    i, col = cases[0]
+    if not str(col).startswith("feu_") or col[4:] not in TRI_FEUX or not 0 <= int(i) < len(df):
+        return
+    crit, r = col[4:], df.iloc[int(i)]
+    pid, actuel = int(r["playerId"]), codes.iloc[int(i)][col]
+    cle_w = f"feu_saisie_{cle}_{pid}_{crit}"
+    st.session_state[cle_w] = actuel if isinstance(actuel, str) and actuel in FEUX else None
+    with st.container(border=True):
+        c1, c2 = st.columns([1.6, 1], vertical_alignment="center")
+        c1.markdown(f"**{r['nom']}** · {tr(TRI_FEUX[crit][0])} — "
+                    + tr("choisis la couleur (re-clic sur la couleur choisie = effacer)."))
+        c2.segmented_control(tr(TRI_FEUX[crit][0]), list(FEUX), format_func=lambda k, c=crit: feu_md(c, k),
+                             key=cle_w, label_visibility="collapsed",
+                             on_change=_feu_saisie_change, args=(pid, crit, cle_w))
 
 
 def tri_feux(player_ids) -> pd.DataFrame:
@@ -7374,10 +7407,7 @@ def _config_colonnes_liste(serre: bool = False) -> dict:
     return {
         "choisir": st.column_config.CheckboxColumn(
             "✓", width=w["choisir"], help="Cocher pour déplacer, ouvrir la fiche ou noter."),
-        **{f"feu_{c_}": st.column_config.MultiselectColumn(
-            ent, options=list(FEUX), color=[FEU_HEX[k] for k in FEUX],
-            format_func=lambda k, c=c_: FEU_PICTOS[c][1] + "\u200b" * list(FEUX).index(k),
-            width=w["feu"], help=aide)
+        **{f"feu_{c_}": st.column_config.ImageColumn(ent, width=w["feu"], help=aide)   # 19/12 : icones V3
            for c_, (ent, aide) in TRI_FEUX.items()},
         # Largeurs reduites (px) pour voir minutes et pied fort sans defiler.
         "nom": st.column_config.TextColumn("Nom", width=w["nom"]),
@@ -7458,27 +7488,17 @@ def _trier_en_liste(exclus: list[int], ordre: str, conts: list[str]) -> None:
     df["playerId"] = df["playerId"].astype("int64")
     f = tri_feux(df["playerId"])
     df = df.merge(f.astype({"playerId": "int64"}), on="playerId", how="left")
-    feux_cols = [f"feu_{c_}" for c_ in TRI_FEUX]
-    for c_ in feux_cols:
-        df[c_] = df[c_].map(feu_cellule)
-    df.insert(0, "choisir", bool(tout))
+    codes = feux_en_images(df)   # 19/12/2026 : icones V3, saisie par clic sur la case
     df = ajouter_sim_ref(df, arch)   # 09/12/2026 : Sim. <reference du poste> (SIM_REF)
-    colonnes = _colonnes_liste(df, liste=False)
-    cfg = _config_colonnes_liste()
-    cfg["choisir"] = st.column_config.CheckboxColumn(
-        "✓", width=40, help="Cocher pour envoyer dans une liste ou voir la fiche résumé.")
-    ev = st.data_editor(
+    colonnes = [c_ for c_ in _colonnes_liste(df, liste=False) if c_ != "choisir"]
+    ev = st.dataframe(
         df, hide_index=True, width="stretch", height=min(560, 38 + 35 * len(df)),
         key=f"tri_aclasser_{arch}_{version}_{int(bool(tout))}", column_order=colonnes,
-        disabled=[c_ for c_ in df.columns if c_ not in ["choisir", *feux_cols]], column_config=cfg)
-    # Feux changes dans le tableau : enregistres tout de suite (ils suivront le joueur dans sa liste).
-    n_feux = 0
-    for i, c_, code in feux_modifies(df, ev):
-        tri_feu_poser(df.iloc[i]["playerId"], c_, code)
-        n_feux += 1
-    if n_feux:
-        st.rerun()
-    sel = [int(i) for i in np.flatnonzero(ev["choisir"].fillna(False).astype(bool).to_numpy())]
+        column_config=_config_colonnes_liste(), on_select="rerun", selection_mode=["multi-row", "single-cell"],
+        selection_default={"selection": {"rows": list(range(len(df)))}} if tout else None)
+    # Feux : clic sur une case -> barre de saisie (ils suivront le joueur dans sa liste).
+    feu_saisie_tableau(df, codes, ev, f"aclasser_{arch}")
+    sel = sorted(int(i) for i in ev.selection.rows)
     a1, a2, a3, a4 = st.columns([2, 1.1, 1.1, 1.3], vertical_alignment="bottom")
     dest = a1.selectbox("Envoyer la sélection vers", list(TRI_CATEGORIES), key=f"tri_lot_dest_{arch}",
                         format_func=lambda c_: tr(TRI_CATEGORIES[c_][0]))
@@ -7506,8 +7526,8 @@ def _trier_en_liste(exclus: list[int], ordre: str, conts: list[str]) -> None:
     if len(sel) == 1:
         fiche_resume(df.iloc[sel[0]], "trier_liste")
     else:
-        st.caption("Coche des lignes (✓) pour les envoyer d'un coup dans une liste ; une seule ligne pour voir sa "
-                   "fiche résumé. Feux : clique une case de feu pour la remplir.")
+        st.caption("Coche des lignes (case à gauche) pour les envoyer d'un coup dans une liste ; une seule ligne "
+                   "pour voir sa fiche résumé. Feux : clique une case de feu, puis choisis la couleur.")
 
 
 def vue_listes() -> None:
@@ -7658,26 +7678,17 @@ def _tri_bloc_liste(arch: str, code: str, nom_cat: str, sous: str | None, df: pd
     df = df.sort_values("score", ascending=False, na_position="last").reset_index(drop=True)
     # 25/11/2026 : 3 feux juste a droite du nom (modifiables ici), pays et niveau
     # passes a droite, case « ✓ » pour choisir les lignes (le tableau est editable).
-    feux_cols = [f"feu_{c_}" for c_ in TRI_FEUX]   # codes lus avec places, montres en pictos
-    for c_ in feux_cols:
-        df[c_] = df[c_].map(feu_cellule)
-    df.insert(0, "choisir", False)
+    codes = feux_en_images(df)   # 19/12/2026 : icones V3 ; codes gardes pour la saisie et l'export
     # Σ feux retire de l'affichage (Alex, 25/11) : il reste dans le filtre et l'export.
     df = ajouter_sim_ref(df, arch)   # 09/12/2026 : Sim. <reference du poste> (SIM_REF)
-    colonnes = _colonnes_liste(df)   # 03/12/2026 : liste commune avec Trier en liste
-    ev = st.data_editor(
+    colonnes = [c_ for c_ in _colonnes_liste(df) if c_ != "choisir"]   # 03/12/2026 : commune avec Trier en liste
+    ev = st.dataframe(
         df, hide_index=True, width="stretch", height=min(560, 38 + 35 * len(df)),
         key=f"tri_liste_{arch}_{code}{sk}_{version}", column_order=colonnes,
-        disabled=[c_ for c_ in df.columns if c_ not in ["choisir", *feux_cols]],
-        column_config=_config_colonnes_liste())
-    # Feux changes dans le tableau : enregistres tout de suite, pour tous les comptes.
-    n_feux = 0
-    for i, c_, code in feux_modifies(df, ev):
-        tri_feu_poser(df.iloc[i]["playerId"], c_, code)
-        n_feux += 1
-    if n_feux:
-        st.rerun()    # total des feux et filtres recalcules avec le nouveau feu
-    sel = [int(i) for i in np.flatnonzero(ev["choisir"].fillna(False).astype(bool).to_numpy())]
+        column_config=_config_colonnes_liste(), on_select="rerun", selection_mode=["multi-row", "single-cell"])
+    # Feux : clic sur une case -> barre de saisie ; enregistres tout de suite, pour tous les comptes.
+    feu_saisie_tableau(df, codes, ev, f"liste_{arch}_{code}{sk}")
+    sel = sorted(int(i) for i in ev.selection.rows)
     ids_sel = [int(df.iloc[i]["playerId"]) for i in sel]
     a1, a2, a3, a4 = st.columns([2, 1.1, 1.1, 1.3], vertical_alignment="bottom")
     cibles = _tri_cibles(code, sous)   # 18/12/2026 : sous-listes de la meme liste en tete
@@ -7700,7 +7711,7 @@ def _tri_bloc_liste(arch: str, code: str, nom_cat: str, sous: str | None, df: pd
                  disabled=len(sel) != 1 or pd.isna(df.iloc[sel[0]]["squadId"]) if sel else True):
         _tri_ouvrir(df.iloc[sel[0]])
     a4.download_button("Exporter la liste (Excel)",
-                       en_excel(ev[[c_ for c_ in colonnes if c_ != "choisir"] + ["feux_total"]],
+                       en_excel(df[colonnes + ["feux_total"]].assign(**{c_: codes[c_] for c_ in codes}),
                                 nom_cat[:31]),
                        f"liste_{arch}_{code}{sk}.xlsx", key=f"tri_xls_{arch}_{code}{sk}", width="stretch")
     if len(sel) == 1:
@@ -7751,9 +7762,9 @@ def _tri_bloc_liste(arch: str, code: str, nom_cat: str, sous: str | None, df: pd
         for v_ in _vs:
             fiche_resume(v_, f"liste_{code}{sk}_multi")
     else:
-        st.caption("Coche des lignes (✓) pour les déplacer ; une seule ligne pour ouvrir sa fiche ou la "
-                   "noter. Feux : clique une case de feu pour la remplir ; enregistré pour tous les comptes, "
-                   "modifiable aussi depuis la fiche complète du joueur.")
+        st.caption("Coche des lignes (case à gauche) pour les déplacer ; une seule ligne pour ouvrir sa fiche ou "
+                   "la noter. Feux : clique une case de feu, puis choisis la couleur ; enregistré pour tous les "
+                   "comptes, modifiable aussi depuis la fiche complète du joueur.")
 
 
 # ============================================================================
@@ -8296,7 +8307,8 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
         # 05/12/2026 (Alex) : feux du tri affiches comme dans les Listes (lecture seule ; on les pose dans Tri & listes).
         _feux = tri_feux(res["playerId"]).set_index("playerId")
         for c_ in TRI_FEUX:
-            res[f"feu_{c_}"] = res["playerId"].astype("int64").map(_feux[f"feu_{c_}"]).map(feu_cellule)
+            res[f"feu_{c_}"] = res["playerId"].astype("int64").map(_feux[f"feu_{c_}"])
+        feux_en_images(res)   # 19/12/2026 : icones V3
         premier, dernier = page * PAR_PAGE + 1, page * PAR_PAGE + len(res)
         if profil_id:
             _tri = "correspondance au profil" if tri_profil == "Correspondance" else lecture.lower()
