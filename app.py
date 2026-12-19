@@ -864,8 +864,10 @@ def _bases_vues() -> dict:
     return {"signature": None}
 
 
+# 19/12/2026 : + donnees_version.txt, car une publication peut changer des parquets sans changer les bases.
 _signature_bases = tuple((f.name, f.stat().st_mtime_ns, f.stat().st_size)
-                         for f in (DB, MON_DB, JEUNES_DB) if f is not None and f.exists())
+                         for f in (DB, MON_DB, JEUNES_DB, _ICI / "donnees_version.txt")
+                         if f is not None and f.exists())
 if _bases_vues()["signature"] not in (None, _signature_bases):
     st.cache_data.clear()
     st.cache_resource.clear()
@@ -916,10 +918,20 @@ def connexion_jeunes():
 BASE_JEUNES = False
 
 
-@st.cache_data(ttl=600)
-def _requete(sql: str, params: tuple = (), base: str = "principale") -> pd.DataFrame:
+# 19/12/2026 : les bases ne changent qu'a la publication, et les caches sont alors vides (_bases_vues). Garder les
+# reponses 10 min obligeait a tout recalculer sans raison. 12 h et pas plus : quelques requetes comparent des
+# contrats a la date du jour. max_entries plafonne la memoire (les plus anciennes reponses sortent).
+DUREE_CACHE = 12 * 3600
+
+
+def _requete_directe(sql: str, params: tuple = (), base: str = "principale") -> pd.DataFrame:
     con = connexion_jeunes() if base == "jeunes" else connexion()
     return con.execute(sql, params).df()
+
+
+@st.cache_data(ttl=DUREE_CACHE, max_entries=400)
+def _requete(sql: str, params: tuple = (), base: str = "principale") -> pd.DataFrame:
+    return _requete_directe(sql, params, base)
 
 
 # ------------------------------------------------ poids de l'age et du niveau
@@ -1003,14 +1015,14 @@ def _base_courante() -> str:
     return "jeunes" if globals().get("BASE_JEUNES") and JEUNES_DB is not None else "principale"
 
 
-@st.cache_data(show_spinner=False)
-def _quantiles_piliers(kn: float, base: str) -> dict:
-    """{(archetype, pilier): (quantiles de la valeur decalee, quantiles du percentile stocke)} sur tout le pool."""
+def sql_quantiles_piliers(kn: float) -> str | None:
+    """Requete des quantiles de piliers. Lue aussi par decoupe_base.py, qui l'execute a la publication : ne s'appuyer
+    que sur COEFS_PILIERS_NIVEAU, TAXE_NIVEAU_PILIERS, taxe_niveau_piliers et _GRILLE_Q."""
     valeurs = ", ".join(f"('{a}', '{p}', {c!r})" for a, d in COEFS_PILIERS_NIVEAU.items() for p, c in d.items() if c)
     if not valeurs:
-        return {}
+        return None
     grille = "[" + ", ".join(f"{x:.4f}" for x in _GRILLE_Q) + "]"
-    sql = f"""SELECT f.archetype, f.pilier,
+    return f"""SELECT f.archetype, f.pilier,
             quantile_cont(f.percentile + ({min(kn, 1.0)!r} * cf.coef + {taxe_niveau_piliers(kn)!r}) * s.club_rating_transformed, {grille}) AS qv,
             quantile_cont(f.percentile, {grille}) AS qp
         FROM fait_pilier f
@@ -1018,10 +1030,26 @@ def _quantiles_piliers(kn: float, base: str) -> dict:
         JOIN (VALUES {valeurs}) AS cf(archetype, pilier, coef) USING (archetype, pilier)
         WHERE f.percentile IS NOT NULL AND s.club_rating_transformed IS NOT NULL
         GROUP BY ALL"""
-    try:
-        df = _requete(sql, (), base)
-    except Exception:          # base sans ces colonnes (base jeunes ancienne...) : piliers bruts
+
+
+@st.cache_data(show_spinner=False)
+def _quantiles_piliers(kn: float, base: str) -> dict:
+    """{(archetype, pilier): (quantiles de la valeur decalee, quantiles du percentile stocke)} sur tout le pool."""
+    sql = sql_quantiles_piliers(kn)
+    if not sql:
         return {}
+    df = None
+    if base == "principale":   # 19/12/2026 : deja calcules a la publication (decoupe_base.accelerer)
+        try:
+            df = _requete_directe("SELECT archetype, pilier, qv, qp FROM pre_quantiles_piliers WHERE empreinte = ?",
+                                  (hashlib.sha1(sql.encode("utf-8")).hexdigest(),), base)
+        except duckdb.Error:   # base locale, ou base publiee avant le 19/12
+            df = None
+    if df is None or df.empty:
+        try:
+            df = _requete(sql, (), base)
+        except Exception:      # base sans ces colonnes (base jeunes ancienne...) : piliers bruts
+            return {}
     return {(r.archetype, r.pilier): (np.asarray(r.qv, dtype=float), np.asarray(r.qp, dtype=float))
             for r in df.itertuples()}
 
@@ -1199,14 +1227,16 @@ def sql_sans_voisins(sql: str) -> str:
     return _V_JOUEURS.sub(remplace, sql)
 
 
-def requete(sql: str, params: tuple = ()) -> pd.DataFrame:
+def requete(sql: str, params: tuple = (), memoire: bool = True) -> pd.DataFrame:
+    """memoire=False : reponse volumineuse dont l'appelant garde deja le resultat en cache."""
     poids = poids_courants()
     if poids != POIDS_BASE:
         sql = sql_pondere(sql, *poids)
     # Apres la ponderation : ses rangs recalcules portent alors sur la vue filtree.
     if globals().get("VOISINS_DISPO") and not voisins_actifs():
         sql = sql_sans_voisins(sql)
-    _df = _requete(sql, params, "jeunes" if BASE_JEUNES and JEUNES_DB is not None else "principale")
+    _lire = _requete if memoire else _requete_directe
+    _df = _lire(sql, params, "jeunes" if BASE_JEUNES and JEUNES_DB is not None else "principale")
     # 13/12/2026 : fins de contrat corrigees a la main (regle : voir contrats_effectifs)
     if "appliquer_contrats" in globals():
         _df = appliquer_tailles(appliquer_contrats(_df))        # 13/12/2026 : tailles corrigees aussi
@@ -1264,7 +1294,7 @@ def en_excel(df: pd.DataFrame, feuille: str) -> bytes:
     return tampon.getvalue()
 
 
-@st.cache_data(ttl=600)
+@st.cache_data(ttl=DUREE_CACHE)
 def listes():
     comp = requete("""SELECT competition, pays, niveau, top5_europe
                       FROM dim_competition ORDER BY rating_moyen DESC""")
@@ -1460,7 +1490,7 @@ def echantillon_reduit(minutes) -> bool:
     return bool(pd.notna(minutes) and MINUTES_PROFILS <= minutes < MINUTES_FIABLES)
 
 
-@st.cache_data(ttl=600)
+@st.cache_data(ttl=DUREE_CACHE)
 def params_monitoring():
     """Parametres du monitoring (date des donnees, periodes precalculees), None
     si la base du monitoring est absente."""
@@ -1782,7 +1812,6 @@ if cpa_dispo():
 CPA_FIAB_COURT = {"bonne": "bonne", "moyenne": "moy.", "faible": "–"}
 
 
-@st.cache_data(ttl=600)
 @st.cache_data(show_spinner=False)
 def pression_dispo() -> bool:
     """La base contient-elle le jeu sous pression (cf. Etude_Pression_Passes) ?"""
@@ -2051,7 +2080,7 @@ def chercher_partout(texte: str, saisons_filtre: tuple, poids: tuple = POIDS_DEF
         ORDER BY score DESC LIMIT 60""", tuple(pa))
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=DUREE_CACHE, max_entries=300, show_spinner=False)
 def chercher_monitoring(texte: str, periode_j: int) -> pd.DataFrame:
     """Recherche par nom DANS LE MONITORING (14/10/2026, cas Oliver Ross).
 
@@ -4127,7 +4156,7 @@ HEATMAP_POSTES_FICHE = {
 HEATMAP_REPLI_POSTE = {"ATTACKING_MIDFIELD": "DEFENSE_CENTRAL_MIDFIELD"}
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=DUREE_CACHE, max_entries=300, show_spinner=False)
 def heatmap_joueur(player_id: int, squad_id: int, iteration_id: int, position: str) -> dict | None:
     """Les couches d'une fiche (offensive, defensive, coups de pied arretes), ou None."""
     if not HEATMAP_FICHIERS:
@@ -4168,7 +4197,7 @@ def heatmap_joueur(player_id: int, squad_id: int, iteration_id: int, position: s
             "n_conduites": entier("n_conduites"), "n_matchs": entier("n_matchs")}
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=DUREE_CACHE, max_entries=300, show_spinner=False)
 def heatmap_periode(player_id: int, squad_id: int, iteration_id: int, position: str,
                     debut, fin) -> dict | None:
     """Carte d'un joueur sur une periode du monitoring : somme de ses matchs joues
@@ -4547,14 +4576,15 @@ def donnees_similarite(arch: str, poids: tuple = POIDS_DEFAUT) -> dict:
                v.n_matches_oppw AS matchs, v.club_rating_transformed AS niveau_club,
                v.profil_principal{champs_p}{", v.contrat_fin" if contrat_dispo() else ""}
                {", v.pivot_score_pct" if avec_pivot else ""}
-        FROM v_joueurs v WHERE v.archetype = ?""", (arch,)).drop_duplicates(SIM_CLE).reset_index(drop=True)
+        FROM v_joueurs v WHERE v.archetype = ?""", (arch,), memoire=False) \
+        .drop_duplicates(SIM_CLE).reset_index(drop=True)
     idx = pd.MultiIndex.from_frame(j[SIM_CLE])
     pil = requete("""SELECT playerId, squadId, iterationId, position, pilier, percentile
-        FROM fait_pilier WHERE archetype = ?""", (arch,))
+        FROM fait_pilier WHERE archetype = ?""", (arch,), memoire=False)
     P = pil.pivot_table(index=SIM_CLE, columns="pilier", values="percentile").reindex(idx)
     try:
         pro = requete("""SELECT playerId, squadId, iterationId, position, profil_id, correspondance
-            FROM fait_profil WHERE archetype = ?""", (arch,))
+            FROM fait_profil WHERE archetype = ?""", (arch,), memoire=False)
         R = pro.pivot_table(index=SIM_CLE, columns="profil_id", values="correspondance").reindex(idx)
     except duckdb.Error:
         R = pd.DataFrame(index=idx)
@@ -5011,6 +5041,18 @@ def _cle_sim_txt(d: pd.DataFrame) -> pd.Series:
     return n[0] + "|" + n[1] + "|" + n[2] + "|" + d[SIM_CLE[3]].astype(str)
 
 
+@st.cache_resource(ttl=6 * 3600, max_entries=48, show_spinner=False)
+def _sim_ref_index(arch: str, pid_ref: int, poids: tuple) -> tuple[pd.DataFrame, pd.DataFrame] | None:
+    """19/12/2026 : sim_reference preparee pour ajouter_sim_ref (lecture seule) : derniere saison de chaque joueur,
+    indexee par playerId, et toutes les lignes indexees par joueur|club|saison|poste."""
+    t, _ = sim_reference(arch, pid_ref, poids)
+    if t.empty:
+        return None
+    recente = (t.assign(_fin=t["saison"].map(fin_saison)).sort_values("_fin", ascending=False)
+               .drop_duplicates("playerId").set_index("playerId"))
+    return recente[["sim_ref", "pct_ref"]], t.set_index(pd.Index(_cle_sim_txt(t), dtype=object))[["sim_ref", "pct_ref"]]
+
+
 def ajouter_sim_ref(df: pd.DataFrame, arch: str) -> pd.DataFrame:
     """Ajoute sim_<ref> et pct_sim_<ref> pour chaque reference du poste a un tableau de
     joueurs : la ligne exacte (joueur, club, saison, poste) quand le tableau la porte,
@@ -5022,17 +5064,16 @@ def ajouter_sim_ref(df: pd.DataFrame, arch: str) -> pd.DataFrame:
     cle = _cle_sim_txt(df) if all(c in df for c in SIM_CLE) else None
     pid = pd.to_numeric(df["playerId"], errors="coerce")
     for pid_ref, _, suffixe, _ in refs_poste(arch):
-        t, _ = sim_reference(arch, pid_ref, cle_donnees())
-        if t.empty:
+        prets = _sim_ref_index(arch, pid_ref, cle_donnees())
+        if prets is None:
             continue
-        recente = (t.assign(_fin=t["saison"].map(fin_saison)).sort_values("_fin", ascending=False)
-                   .drop_duplicates("playerId").set_index("playerId"))
-        exacte = t.set_index(_cle_sim_txt(t)) if cle is not None else None
+        recente, exacte = prets
+        # get_indexer garde sa table de hachage sur l'index en memoire (isin la refaisait a chaque appel)
+        pos = exacte.index.get_indexer(pd.Index(cle, dtype=object)) if cle is not None else None
         for src, dst in (("sim_ref", f"sim_{suffixe}"), ("pct_ref", f"pct_sim_{suffixe}")):
             v = pid.map(recente[src]).astype(float)
-            if exacte is not None:
-                v = pd.Series(np.where(cle.isin(exacte.index), cle.map(exacte[src]).astype(float), v),
-                              index=df.index)
+            if pos is not None:
+                v = pd.Series(np.where(pos >= 0, exacte[src].to_numpy(dtype=float)[pos], v), index=df.index)
             df[dst] = v
     return df
 
@@ -6552,7 +6593,7 @@ def tri_file_alerte(exclus: list[int], ordre: str, limite: int, decalage: int) -
 MINUTES_ALERTE = 400
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=DUREE_CACHE, max_entries=300, show_spinner=False)
 def _alerte_400_mon(arch: str, periode_j: int, seuil: int) -> frozenset:
     # 27/11/2026 (Alex) : sens corrige. Ce n'est PAS « 400 min joues dans les 30 jours » mais
     # « le TOTAL de la saison a ce poste a franchi 400 min au cours des 30 derniers jours » :
@@ -7538,7 +7579,8 @@ def vue_listes() -> None:
     # 10/12/2026 (Alex) : export de tout le tri (tous postes, toutes les listes), pour l'analyse
     # des championnats « non appreciés » (part de Neutre / Pas assez fort par championnat).
     st.download_button("Exporter tout le tri (Excel, tous postes)",
-                       en_excel(tri_places(None).astype({"ajoute_le": str, "modifie_le": str}), "tri"),
+                       functools.partial(en_excel,   # 19/12/2026 : classeur fabrique au clic seulement
+                                         tri_places(None).astype({"ajoute_le": str, "modifie_le": str}), "tri"),
                        "tri_tous_postes.xlsx", key="tri_xls_tout",
                        help="Tous les joueurs classés, à tous les postes et dans toutes les listes "
                             "(identifiant Impect, poste, liste, source, dates).")
@@ -7593,9 +7635,19 @@ def vue_listes() -> None:
                "ce poste. Les listes ne suivent pas les filtres de la barre latérale ; les valeurs sont celles "
                "du dernier build (saison la plus récente du joueur à ce poste).")
     version = st.session_state.setdefault("_tri_version", 0)
-    onglets = st.tabs([f"{p} {tr(nom)} ({int((places['categorie'] == code).sum())})"
-                       for code, (nom, p, _) in TRI_CATEGORIES.items()])
+    # 19/12/2026 : seule la liste ouverte est calculee. Streamlit retient l'onglet par son libelle, qui contient le
+    # nombre de joueurs : apres un deplacement ou un filtre, on lui redonne le nouveau libelle de la liste ouverte,
+    # sinon la page reviendrait a la premiere liste.
+    _libelles = {code: f"{p} {tr(nom)} ({int((places['categorie'] == code).sum())})"
+                 for code, (nom, p, _) in TRI_CATEGORIES.items()}
+    if st.session_state.get("tri_cat_onglet") not in _libelles.values():
+        st.session_state["tri_cat_onglet"] = _libelles.get(st.session_state.get("_tri_cat_ouverte"),
+                                                           next(iter(_libelles.values())))
+    onglets = st.tabs(list(_libelles.values()), key="tri_cat_onglet", on_change="rerun")
     for ong, (code, (nom_cat, picto, _)) in zip(onglets, TRI_CATEGORIES.items()):
+        if not ong.open:
+            continue
+        st.session_state["_tri_cat_ouverte"] = code
         with ong:
             df_cat = places[places["categorie"] == code]
             if code not in TRI_AVEC_SOUS_LISTES:
@@ -7711,8 +7763,8 @@ def _tri_bloc_liste(arch: str, code: str, nom_cat: str, sous: str | None, df: pd
                  disabled=len(sel) != 1 or pd.isna(df.iloc[sel[0]]["squadId"]) if sel else True):
         _tri_ouvrir(df.iloc[sel[0]])
     a4.download_button("Exporter la liste (Excel)",
-                       en_excel(df[colonnes + ["feux_total"]].assign(**{c_: codes[c_] for c_ in codes}),
-                                nom_cat[:31]),
+                       functools.partial(en_excel, df[colonnes + ["feux_total"]].assign(
+                           **{c_: codes[c_] for c_ in codes}), nom_cat[:31]),
                        f"liste_{arch}_{code}{sk}.xlsx", key=f"tri_xls_{arch}_{code}{sk}", width="stretch")
     if len(sel) == 1:
         r = df.iloc[sel[0]]
@@ -8638,7 +8690,7 @@ def _centile_ref(valeurs: np.ndarray, ref: np.ndarray) -> np.ndarray:
     return np.clip(out, 0, 100)
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=DUREE_CACHE, show_spinner=False)
 def calibration_pression() -> pd.DataFrame:
     """Effet mesure d'un changement de championnat sur chaque metrique : une
     ligne par metrique, coefficients par point de rating et par point de pression
@@ -8678,7 +8730,7 @@ def calibration_pression() -> pd.DataFrame:
     return pd.DataFrame(lignes)
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=DUREE_CACHE, show_spinner=False)
 def donnees_pression() -> pd.DataFrame:
     """Une ligne par joueur x club x saison x poste ayant des mesures de pression :
     valeurs brutes, valeurs ramenees au contexte de la JPL (aj_*), percentiles du
