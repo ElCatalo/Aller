@@ -22,16 +22,20 @@ import streamlit as st
 
 # ---------------------------------------------------------------- thematiques
 # Meme ordre partout (sens horaire depuis le haut), pour comparer deux fiches d'un coup d'oeil.
-_CHAMP = [("Défense", ["interventions", "positionnement", "aerien_defensif", "pressing"]),
+# 20/12/2026 (Alex) : aérien défensif en tête de la défense, donc à côté d'aérien offensif (dernier du tour).
+_CHAMP = [("Défense", ["aerien_defensif", "interventions", "positionnement", "pressing"]),
           ("Construction", ["progression_passe", "progression_dribble", "securite_balle"]),
           ("Réception", ["reception_btl", "reception_large", "reception_profondeur", "reception_box"]),
           ("Dernier tiers", ["creation", "centre", "finition", "aerien_offensif"])]
 THEMES = {
     "GK": [("Arrêts", ["arrets"]), ("Sorties", ["jeu_aerien", "sorties_profondeur"]),
            ("Relance", ["construction", "relance_longue", "securite_balle"])],
-    "CB": [("Défense", ["recuperation", "positionnement", "aerien_defensif", "pressing"]),
+    "CB": [("Défense", ["aerien_defensif", "recuperation", "positionnement", "pressing"]),
            ("Construction", ["progression_passe", "progression_dribble", "securite_balle"]),
-           ("Surface adverse", ["aerien_offensif", "dernier_tiers"])],
+           ("Surface adverse", ["dernier_tiers", "aerien_offensif"])],
+    # Physique SkillCorner : memes parts que l'artefact adversaire (CAM_SKC)
+    "SKC": [("Course", ["volume", "hsr", "spr"]), ("Explosivité", ["vitesse", "explosivite", "cod"]),
+            ("Possession", ["avec", "sans"])],
 }
 COURTS = {"interventions": "Interventions", "recuperation": "Récupération", "positionnement": "Position. déf.",
           "pressing": "Pressing", "aerien_defensif": "Aérien déf.", "aerien_offensif": "Aérien off.",
@@ -40,7 +44,11 @@ COURTS = {"interventions": "Interventions", "recuperation": "Récupération", "p
           "reception_profondeur": "Profondeur", "reception_box": "Surface", "creation": "Création",
           "centre": "Centre", "finition": "Finition", "dernier_tiers": "Danger surface", "arrets": "Arrêts",
           "relance_longue": "Relance longue", "jeu_aerien": "Jeu aérien", "sorties_profondeur": "Sorties prof.",
-          "construction": "Construction"}
+          "construction": "Construction",
+          # « | » = retour a la ligne dans le camembert
+          "volume": "Volume|(mètres / 90 min)", "hsr": "Courses rapides|(20-25 km/h)", "spr": "Sprints|(> 25 km/h)",
+          "vitesse": "Vitesse", "explosivite": "Explosivité", "cod": "Changements|de direction",
+          "avec": "Courses équipe|avec ballon", "sans": "Courses équipe|sans ballon"}
 
 # Nom complet, en clair (l'app garde ses noms techniques ailleurs).
 NOMS = {"interventions": "Interventions défensives", "recuperation": "Récupération", "positionnement": "Positionnement défensif",
@@ -82,6 +90,14 @@ EXPLICATIONS = {
     "sorties_profondeur": "Ses interventions hors de la surface, dans le dos de sa défense.",
     "construction": "Son jeu au pied court, pour lancer les attaques.",
     "relance_longue": "La précision de ses relances longues et de ses dégagements.",
+    "volume": "Combien il court : distance totale et distance entre 15 et 20 km/h, par 90 minutes.",
+    "hsr": "Ses courses rapides, entre 20 et 25 km/h : les mètres parcourus et le nombre de courses.",
+    "spr": "Ses sprints, au-dessus de 25 km/h : les mètres parcourus et le nombre de sprints.",
+    "vitesse": "Sa vitesse de pointe, en moyenne et dans ses meilleurs matchs.",
+    "explosivite": "Sa capacité à accélérer fort et à atteindre vite une vitesse élevée.",
+    "cod": "Ses changements de direction, ses freinages et la vitesse de ses redémarrages.",
+    "avec": "Ce qu'il court quand son équipe a le ballon (pas forcément lui).",
+    "sans": "Ce qu'il court quand l'adversaire a le ballon, freinages compris.",
 }
 MOTS = [(90, "excellent"), (75, "très bon"), (60, "bon"), (40, "moyen"), (25, "un peu faible"), (0, "faible")]
 
@@ -240,7 +256,7 @@ def bande(m: dict, tr) -> str:
                     m.get("reperes") or [], tr) if m.get("q") is not None else ""
     ok = m["pct"] is not None and not pd.isna(m["pct"])
     p = f"P{m['pct']:.0f}" if ok else "–"
-    info = f"{tr('Mieux que' if not m.get('neutre') else 'Plus élevé que')} {m['pct']:.0f} % {tr('des joueurs du poste')}" if ok else ""
+    info = f"{tr('Mieux que' if not m.get('neutre') else 'Plus élevé que')} {m['pct']:.0f} % {tr(m.get('population') or 'des joueurs du poste')}" if ok else ""
     return (f'<div class="bd"><div>{_h(m["libelle"])}{aide}</div><div class="v">{_h(fmt(m["valeur"]))}{note}</div>'
             f'<div class="sv">{sv}</div><div><span class="p" title="{_h(info)}" style="background:'
             f'{coul}">{p}</span></div></div>')
@@ -358,7 +374,8 @@ def _svg_camembert(d: pd.DataFrame, themes, centre, tr, compact: bool, ident: st
             v = val.get(p)
             v_ok = v is not None and not pd.isna(v)
             a1, am = a + part, a + part / 2
-            nom = _h(tr(COURTS.get(p, p.replace("_", " "))))
+            lignes = [_h(x) for x in tr(COURTS.get(p, p.replace("_", " "))).split("|")]
+            nom = " ".join(lignes)
             info = f"P{v:.0f}" if v_ok else "–"
             g = [f'<g class="part" data-cle="{_h(p)}" data-theme="{_h(theme)}"><title>{nom} : {info}</title>'
                  f'<path d="{_secteur(cx, cy, r0, R, a + .012, a1 - .012)}" fill="#EFEFEA"/>']
@@ -373,7 +390,10 @@ def _svg_camembert(d: pd.DataFrame, themes, centre, tr, compact: bool, ident: st
             sn, cs = math.sin(am), math.cos(am)
             ancre = "middle" if abs(sn) < .22 else ("start" if sn > 0 else "end")
             yl += 4 + (5 if cs < -.85 else -3 if cs > .85 else 0)
-            g.append(f'<text x="{xl:.1f}" y="{yl:.1f}" text-anchor="{ancre}" font-size="{f_lab}" fill="#0C0C0D">{nom}</text></g>')
+            if len(lignes) > 1:                                     # moitie haute : on monte, moitie basse : on descend
+                yl -= f_lab * 1.1 * (len(lignes) - 1) * (1 + cs) / 2
+            texte = lignes[0] + "".join(f'<tspan x="{xl:.1f}" dy="{f_lab * 1.1:.1f}">{x}</tspan>' for x in lignes[1:])
+            g.append(f'<text x="{xl:.1f}" y="{yl:.1f}" text-anchor="{ancre}" font-size="{f_lab}" fill="#0C0C0D">{texte}</text></g>')
             s.append("".join(g))
             a = a1
         moy = moyenne_theme(d, ps)
@@ -400,9 +420,11 @@ def _svg_camembert(d: pd.DataFrame, themes, centre, tr, compact: bool, ident: st
 
 
 def camembert(cle: str, piliers: pd.DataFrame, arch: str, noms: dict, mesures: dict[str, list[dict]], tr, centre=None,
-              compact: bool = False, extra: dict[str, str] | None = None) -> None:
+              compact: bool = False, extra: dict[str, str] | None = None, population: str = "des joueurs du poste",
+              poids_visible: bool = True, aide: str = "") -> None:
     """piliers : pilier (nom technique), percentile, poids. mesures : pilier -> metriques (cf. bande).
-    extra : pilier -> phrase ajoutee dans son panneau. compact : fiche resume, panneau sous le camembert."""
+    extra : pilier -> phrase ajoutee dans son panneau. compact : fiche resume, panneau sous le camembert.
+    population, poids_visible, aide : textes de la version physique (SkillCorner)."""
     themes = themes_du_poste(arch, piliers["pilier"])
     noms = {p: nom(p, tr, noms.get(p, p)) for p in piliers["pilier"]}
     d = piliers.set_index("pilier")
@@ -412,8 +434,8 @@ def camembert(cle: str, piliers: pd.DataFrame, arch: str, noms: dict, mesures: d
     def detail(p: str) -> str:
         v, w, titre = d.loc[p, "percentile"], d.loc[p, "poids"], noms[p]
         t = f'<h5>{_h(titre)}</h5><p class="sous">'
-        t += (f"<b>{_h(tr(mot(v)).capitalize())}</b> · {_h(tr('mieux que'))} {v:.0f} % {_h(tr('des joueurs du poste'))} · " if pd.notna(v) else "")
-        t += f"{w * 100:.0f} % {_h(tr('du score'))}</p>"
+        t += (f"<b>{_h(tr(mot(v)).capitalize())}</b> · {_h(tr('mieux que'))} {v:.0f} % {_h(tr(population))}" if pd.notna(v) else "")
+        t += (" · " if pd.notna(v) and poids_visible else "") + (f"{w * 100:.0f} % {_h(tr('du score'))}" if poids_visible else "") + "</p>"
         if p in EXPLICATIONS:
             t += f'<p class="pf">{_h(tr(EXPLICATIONS[p]))}</p>'
         if extra and extra.get(p):
@@ -435,8 +457,8 @@ def camembert(cle: str, piliers: pd.DataFrame, arch: str, noms: dict, mesures: d
                        f'{0 if pd.isna(v) else v:.0f}%;background:{couleur(v)}"></i></div><span>{"–" if pd.isna(v) else f"{v:.0f}"}</span></div>')
             blocs.append(f'<div><div class="tt" data-cle="t:{_h(t)}"><span>{_h(tr(t))}</span><b style="color:{couleur(moy)}">'
                          f'{"–" if pd.isna(moy) else f"{moy:.0f}"}</b></div>{li}</div>')
-        aide = tr("Clique sur une part, une ligne ou une thématique pour voir ses métriques. Note de thématique : "
-                  "moyenne de ses piliers, pondérée par leur poids dans le score.")
+        aide = aide or tr("Clique sur une part, une ligne ou une thématique pour voir ses métriques. Note de thématique : "
+                          "moyenne de ses piliers, pondérée par leur poids dans le score.")
         pan.append(f'<div data-panneau="accueil"><div class="th">{"".join(blocs)}</div>'
                    f'<p class="sous" style="margin-top:12px">{_h(aide)}</p></div>')
     for p in d.index:

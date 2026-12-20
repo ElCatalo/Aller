@@ -3047,9 +3047,9 @@ if _tr_fichier is not None:
 # SkillCorner (02/12/2026) : scores physiques individuels (SkillCorner_API/03_joueurs_plateforme.py), centile tous
 # championnats SkillCorner confondus depuis le 14/12/2026 (joueurs de champ). Lus dans skillcorner_joueurs.parquet hors base, comme TransferRoom : pas de db_build.
 SCK_WHERE, SCK_PARAMS, SCK_SELECT, SCK_CONFIG, sck_tri = [], [], "", {}, None
-SCK_SCORES = [("global", "Physique global"), ("volume", "Volume"), ("intensite", "Intensité"), ("vitesse", "Vitesse"),
-              ("explosivite", "Explosivité"), ("cod", "Changements de direction"), ("avec", "Avec ballon"),
-              ("sans", "Sans ballon")]
+SCK_SCORES = [("global", "Physique global"), ("volume", "Volume (mètres / 90 min)"), ("intensite", "Intensité (> 20 km/h)"),
+              ("vitesse", "Vitesse"), ("explosivite", "Explosivité"), ("cod", "Changements de direction"),
+              ("avec", "Courses équipe avec ballon"), ("sans", "Courses équipe sans ballon")]
 SCK_FICHIER = next((d / "skillcorner_joueurs.parquet" for d in (_ICI / "data", _ICI)
                     if (d / "skillcorner_joueurs.parquet").exists()), None)
 if SCK_FICHIER is not None:
@@ -5445,6 +5445,57 @@ def skillcorner(nom: str) -> pd.DataFrame | None:
     return None
 
 
+# 20/12/2026 (Alex) : noms explicites, et intensité séparée par palier de vitesse dans la fiche. Distance et nombre d'un
+# même palier sont redondants (corrélation 0,90-0,94 en JPL), pas les deux paliers entre eux (0,67).
+# Le score global et les filtres gardent le score « intensite » d'origine (> 20 km/h, les deux paliers).
+SCK_NOMS = {"volume": "Volume (mètres / 90 min)", "intensite": "Intensité (> 20 km/h)", "hsr": "Courses rapides (20-25 km/h)",
+            "spr": "Sprints (> 25 km/h)", "avec": "Courses équipe avec ballon", "sans": "Courses équipe sans ballon"}
+SCK_PALIERS = {"hsr": ["hsr90", "n_hsr90"], "spr": ["spr90", "n_spr90"]}
+SCK_POPULATION = "des joueurs de champ suivis par SkillCorner"
+
+
+@st.cache_data(show_spinner=False)
+def _sck_fiche(chemin: str, mtime: float) -> tuple[pd.DataFrame, dict]:
+    """(joueurs + s_hsr et s_spr, période -> métrique -> 101 quantiles). Un palier se calcule comme les autres scores
+    (03_joueurs_plateforme.centiles_pool) : moyenne des centiles, puis centile de cette moyenne dans la période."""
+    J, quantiles = _skillcorner_lu(chemin, mtime).copy(), {}
+    for k in SCK_PALIERS:
+        J[f"s_{k}"] = np.nan
+    for per, G in J.groupby("periode", sort=False):
+        ref = G["ref"].astype(bool)
+        for k, ms in SCK_PALIERS.items():
+            moy = G[[f"p_{m}" for m in ms]].mean(axis=1)
+            r = np.sort(moy[ref].dropna().to_numpy(float))
+            if len(r) >= 3:
+                rang = (np.searchsorted(r, moy, "left") + np.searchsorted(r, moy, "right")) / 2
+                J.loc[G.index, f"s_{k}"] = np.where(moy.notna(), 100.0 * rang / len(r), np.nan)
+        quantiles[per] = {c[2:]: np.nanpercentile(G.loc[ref, c].astype(float), np.arange(101))
+                          for c in G.columns if c.startswith("v_") and G.loc[ref, c].notna().sum() >= 30}
+    return J, quantiles
+
+
+def sck_camembert(r, M: pd.DataFrame, SCx: pd.DataFrame, ordre: list[str], quantiles: dict, cle_w: str) -> None:
+    """Camembert physique : une part = un score ; au clic, ses métriques situées parmi les joueurs SkillCorner."""
+    Mi, en = M.set_index("cle"), anglais()
+    parts = [k for k in ordre if k != "global"]
+
+    def mesure(c: str) -> dict:
+        m, v, p = Mi.loc[c], r.get(f"v_{c}"), r.get(f"p_{c}")
+        return dict(libelle=(m["en"] or m["lib"]) if en else m["lib"], valeur=float(v), pct=None if pd.isna(p) else round(p),
+                    q=quantiles.get(r.periode, {}).get(c), inverse=m["sens"] < 0, population=SCK_POPULATION,
+                    fmt=lambda x, d=m["dec"], u=m["unite"]: _sck_val(x, d, u),
+                    aide=tr("Plus bas = mieux : l'échelle est retournée, la droite reste le bon côté.") if m["sens"] < 0
+                    else tr("Plus haut = mieux."))
+
+    pil = pd.DataFrame({"pilier": parts, "percentile": [r.get(f"s_{k}") for k in parts], "poids": 1.0})
+    FV.camembert(f"{cle_w}{'_en' if en else ''}", pil, "SKC", {k: tr(SCx.loc[k, "lib"]) for k in parts},
+                 {k: [mesure(c) for c in SCx.loc[k, "composantes"].split(",") if c in Mi.index and pd.notna(r.get(f"v_{c}"))]
+                  for k in parts}, tr, centre=r.get("s_global"), population=SCK_POPULATION, poids_visible=False,
+                 aide=tr("Chaque part est un score (centile de 2 à 4 métriques), pas une mesure brute : clique dessus pour voir les "
+                         "mètres, le nombre de courses ou les vitesses. Au centre : score physique global. "
+                         "Équipe avec / sans ballon : quand son équipe a ou n'a pas le ballon, pas le joueur lui-même."))
+
+
 def _sck_couleur(p) -> str:
     """Rouge (0) -> ambre (50) -> vert (100), comme _couleur_percentile."""
     if p is None or pd.isna(p):
@@ -5501,13 +5552,17 @@ def bloc_skillcorner(j) -> None:
     J, meta = skillcorner("joueurs"), skillcorner("meta")
     if J is None or meta is None or "playerId" not in j.index or pd.isna(j.playerId):
         return
-    lj = J[J["playerId"] == int(j.playerId)]
-    if lj.empty:
+    if not (J["playerId"] == int(j.playerId)).any():
         return
+    _f = next(d / "skillcorner_joueurs.parquet" for d in _SCK_DOSSIERS if (d / "skillcorner_joueurs.parquet").exists())
+    J, quantiles = _sck_fiche(str(_f), _f.stat().st_mtime)
+    lj = J[J["playerId"] == int(j.playerId)]
     en = anglais()
     lj = lj.assign(_meme=(lj["saison"] == j.get("saison"))).sort_values(["_meme", "saison", "minutes"], ascending=False)
     M = meta[meta["type"] == "metrique"].reset_index(drop=True)
     SCx = meta[meta["type"] == "score"].set_index("cle")
+    SCx = pd.concat([SCx, pd.DataFrame({"composantes": {k: ",".join(v) for k, v in SCK_PALIERS.items()}})])
+    SCx["lib"] = [SCK_NOMS.get(k, v) for k, v in SCx["lib"].items()]
     lib = lambda m: (m.en or m.lib) if en else m.lib  # noqa: E731
     st.markdown("#### :material/directions_run: " + tr("Physique SkillCorner"))
     choix = list(lj.index)
@@ -5526,7 +5581,7 @@ def bloc_skillcorner(j) -> None:
         st.warning("Moins de 3 matchs ou 270 minutes : centiles à lire avec prudence.", icon=":material/warning:")
 
     # scores (piliers)
-    ordre = ["global", "volume", "intensite", "vitesse", "explosivite", "cod", "avec", "sans"]
+    ordre = ["global", "volume", "hsr", "spr", "vitesse", "explosivite", "cod", "avec", "sans"]
     ordre = [k for k in ordre if k in SCx.index and f"s_{k}" in r.index]
     noms = [tr(SCx.loc[k, "lib"]) for k in ordre]
     vals = [r[f"s_{k}"] for k in ordre]
@@ -5540,9 +5595,14 @@ def bloc_skillcorner(j) -> None:
     fig.update_layout(height=300, margin=dict(l=10, r=30, t=30, b=20), xaxis=dict(range=[0, 108], title=None),
                       yaxis=dict(autorange="reversed"), showlegend=False, title=dict(text=tr("Scores physiques (0-100, 50 = médiane du championnat)"), font=dict(size=13)))
     lignes_cliquables(fig, noms)   # 04/12/2026 : clic sur un score -> ses métriques
-    c1, c2 = st.columns(2)
-    ev_sck = c1.plotly_chart(fig, width="stretch", key=f"sck_scores_{int(j.playerId)}_{i}",
-                             on_select="rerun", selection_mode="points")
+    cam = choix_vue_piliers("sck", fiche_nouvelle())   # 20/12/2026 : même bascule que les piliers
+    if cam:
+        sck_camembert(r, M, SCx, ordre, quantiles, f"sck{int(j.playerId)}x{i}")
+        c2, ev_sck = st.container(), None
+    else:
+        c1, c2 = st.columns(2)
+        ev_sck = c1.plotly_chart(fig, width="stretch", key=f"sck_scores_{int(j.playerId)}_{i}",
+                                 on_select="rerun", selection_mode="points")
 
     # avec / sans ballon : centiles TIP et OTIP cote a cote
     paires = [("Mètres / min", "mpm_tip", "mpm_otip"), ("Distance > 20 km/h", "tip_hi30", "otip_hi30"),
@@ -5557,7 +5617,7 @@ def bloc_skillcorner(j) -> None:
                               marker_color=coul, text=txt, textposition="outside", textfont=dict(size=10)))
     fig2.add_hline(y=50, line_dash="dot", line_color="#888888")
     fig2.update_layout(barmode="group", height=300, margin=dict(l=10, r=10, t=30, b=20), yaxis=dict(range=[0, 112], title=tr("centile")),
-                       legend=dict(orientation="h", y=1.12, x=0, font=dict(size=11)),
+                       legend=dict(orientation="h", y=1.12, x=1 if cam else 0, xanchor="right" if cam else "left", font=dict(size=11)),
                        title=dict(text=tr("Avec et sans ballon, par 30 min de possession"), font=dict(size=13)))
     c2.plotly_chart(fig2, width="stretch", key=f"sck_tip_{int(j.playerId)}_{i}")
     notes_fiche(tr("Avec ballon (TIP) / sans ballon (OTIP) : minutes où son équipe a / n'a pas le ballon (pas le joueur "
@@ -5568,7 +5628,8 @@ def bloc_skillcorner(j) -> None:
         pts_sck = ev_sck.selection.points if ev_sck else []
     except AttributeError:
         pts_sck = []
-    sck_detail_score(r, M, SCx, ordre, noms, pts_sck[0].get("y") if pts_sck else None, lib)
+    if not cam:
+        sck_detail_score(r, M, SCx, ordre, noms, pts_sck[0].get("y") if pts_sck else None, lib)
 
     # toutes les metriques
     with st.expander(tr("Toutes les métriques physiques SkillCorner (valeur saison et centile)")):
