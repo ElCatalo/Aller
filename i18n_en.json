@@ -1859,7 +1859,22 @@
 "Courses équipe avec ballon (SC)": "Running, team in possession (SC)",
 "Courses équipe sans ballon": "Running, team out of possession",
 "Courses équipe sans ballon : minimum": "Running, team out of possession: minimum",
-"Courses équipe sans ballon (SC)": "Running, team out of possession (SC)"
+"Courses équipe sans ballon (SC)": "Running, team out of possession (SC)",
+"Qualité de frappe estimée": "Estimated shooting quality",
+"trop peu de tirs pour l’estimer": "too few shots to estimate it",
+"correcte": "fair",
+"au-dessus de la moyenne": "above average",
+"en dessous de la moyenne": "below average",
+"dans la moyenne": "average",
+"hors note": "not in the rating",
+"but par saison": "goals per season",
+"Écart xG post-tir − xG sur sa carrière connue": "Post-shot xG − xG over his known career",
+"par tir": "per shot",
+"tirs hors penalty": "non-penalty shots",
+"saisons": "seasons",
+"fiabilité": "reliability",
+"Le joueur cadre-t-il mieux que ses occasions ne le laissent prévoir ? Sur une saison, cet écart est surtout du hasard : la valeur est ramenée vers la moyenne selon le nombre de tirs (la moitié est retenue à partir d’environ 600 tirs). N’entre pas dans la note.": "Does the player hit the target better than his chances suggest? Over one season this gap is mostly luck: the value is pulled towards the average according to the number of shots (half is kept from about 600 shots). Not part of the rating.",
+"buts par saison": "goals per season"
 },
 "f": [
 [

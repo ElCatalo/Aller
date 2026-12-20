@@ -3696,6 +3696,39 @@ def _html_contexte_positionnement(ctx) -> dict:
     return {"positionnement": f'<div class="ctx">{t}<p class="sous">{e(aide)}</p></div>'}
 
 
+# 21/12/2026 : qualite de frappe estimee (qualite_frappe.py -> data/qualite_frappe.parquet), AFFICHAGE SEUL dans le zoom
+# finition. Ecart xG post-tir - xG de toute la carriere connue, retreci vers la moyenne selon le nombre de tirs
+# (Etude_Finition_Attaquants/08-09 : sur une saison, cet ecart est presque entierement du hasard).
+@st.cache_resource(show_spinner=False)
+def _qualite_frappe() -> pd.DataFrame:
+    f = _DATA / "qualite_frappe.parquet"
+    return pd.read_parquet(f).set_index("playerId") if f.exists() else pd.DataFrame()
+
+
+def _html_qualite_frappe(player_id) -> dict:
+    q, e = _qualite_frappe(), html.escape
+    if q.empty or player_id not in q.index:
+        return {}
+    r = q.loc[player_id]
+    if r["tirs"] < 20:
+        return {"finition": f'<div class="ctx"><p><b>{e(tr("Qualité de frappe estimée"))}</b> : '
+                            f'{e(tr("trop peu de tirs pour l’estimer"))} ({r["tirs"]:.0f})</p></div>'}
+    f = r["fiabilite"]
+    niveau = tr("faible") if f < 0.2 else tr("moyenne") if f < 0.4 else tr("correcte")
+    b = r["buts_saison"]
+    sens = tr("au-dessus de la moyenne") if b > 0.05 else tr("en dessous de la moyenne") if b < -0.05 else tr("dans la moyenne")
+    t = (f'<p><b>{e(tr("Qualité de frappe estimée"))} ({e(tr("hors note"))}) : {b:+.1f} {e(tr("buts par saison"))}</b> · '
+         f'{e(sens)}<br>{e(tr("Écart xG post-tir − xG sur sa carrière connue"))} : {r["ecart_brut"]:+.3f} {e(tr("par tir"))} '
+         f'({r["tirs"]:.0f} {e(tr("tirs hors penalty"))}, {int(r["saisons"])} {e(tr("saisons"))}) · '
+         f'{e(tr("fiabilité"))} {e(niveau)} ({f:.0%})</p>')
+    if not anglais():                                   # virgule decimale en francais
+        t = t.replace(f"{b:+.1f}", f"{b:+.1f}".replace(".", ",")).replace(f"{r['ecart_brut']:+.3f}", f"{r['ecart_brut']:+.3f}".replace(".", ","))
+    aide = tr("Le joueur cadre-t-il mieux que ses occasions ne le laissent prévoir ? Sur une saison, cet écart est "
+              "surtout du hasard : la valeur est ramenée vers la moyenne selon le nombre de tirs (la moitié est retenue "
+              "à partir d’environ 600 tirs). N’entre pas dans la note.")
+    return {"finition": f'<div class="ctx">{t}<p class="sous">{e(aide)}</p></div>'}
+
+
 def piliers_en_camembert(cle: tuple, arch: str, ctx, cle_w: str, centre=None, compact: bool = False) -> bool:
     pil = requete("""SELECT pilier, percentile, poids FROM fait_pilier
         WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=? ORDER BY poids DESC""", cle)
@@ -3704,7 +3737,7 @@ def piliers_en_camembert(cle: tuple, arch: str, ctx, cle_w: str, centre=None, co
     pil = ajuster_piliers(pil, tuple(cle))
     FV.camembert(f"{cle_w}_{_cle_texte(cle)}{'_en' if anglais() else ''}", pil, arch,
                  {p: tr(nom_pilier(p, arch)) for p in pil["pilier"]}, mesures_piliers(cle, arch), tr, centre=centre,
-                 compact=compact, extra=_html_contexte_positionnement(ctx),
+                 compact=compact, extra={**_html_contexte_positionnement(ctx), **_html_qualite_frappe(cle[0])},
                  feux={} if ctx is None else {"positionnement": FEUX_DEFENSE.get(ctx["defense"], "")},
                  legende_feux=tr("🟢 🟠 🔴 Défense de l'équipe : clique sur positionnement défensif pour sa fiche."))
     return True
