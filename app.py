@@ -31,6 +31,11 @@ import plotly.io as pio
 import streamlit as st
 from types import SimpleNamespace
 
+try:                              # 20/12/2026 : visuels interactifs de la fiche (facultatifs)
+    import fiche_visuelle as FV
+except ImportError:
+    FV = None
+
 _ICI = Path(__file__).resolve().parent
 # =============================================================================
 # DONNEES EN LIGNE (28/11/2026, audit securite)
@@ -493,7 +498,7 @@ _CSS_RCSC = """<style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 :root{color-scheme:light;--encre:#0C0C0D;--encre-2:#3A3C40;--encre-3:#71757B;--papier:#FBFBF9;--carte:#FFFFFF;--trait:#E2E2DD;--trait-fort:#C9C9C2;--surbrillance:#F2F2EE;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;--sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
 html,body,.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"],[data-testid="stSidebar"],[data-testid="stSidebarContent"]{background:#FBFBF9!important;color:var(--encre);font-family:var(--sans);font-feature-settings:"ss01","cv01","tnum";}
-[data-testid="stHeader"]{background:transparent;border-bottom:1px solid var(--trait);}
+[data-testid="stHeader"]{background:transparent;}
 [data-testid="stAppViewContainer"] .block-container{padding-top:1.4rem;max-width:1480px;}
 h1,h2,h3{font-family:var(--sans);letter-spacing:-.022em;color:var(--encre);font-weight:600;}
 h1{font-size:1.72rem;font-weight:700;}
@@ -3549,15 +3554,318 @@ def _texte_autre_contexte(tous: pd.DataFrame, d, saison_fiche: str) -> str:
             "sont jamais reliées d'un club ou d'une saison à l'autre.")
 
 
+# ================================================================= fiche visuelle (20/12/2026, Alex)
+# Camembert des piliers, bandes de distribution, evolution cliquable : fiche_visuelle.py dessine, ici on
+# prepare les donnees. Reperes et matchs : reperes_distribution.py et matchs_saison.py (parquets de data/).
+REPERES_F = _DATA / "reperes_distribution.parquet"
+MATCHS_F = [f for f in (_DATA / "matchs_joueurs_passe.parquet", _DATA / "matchs_joueurs_cours.parquet") if f.exists()]
+CALENDRIER_F, FEUILLES_F = _DATA / "matchs_calendrier.parquet", _DATA / "matchs_feuille.parquet"
+JEU_SAISONS = {"25/26": "passe", "2025": "passe", "26/27": "cours", "2026": "cours"}   # SETS de Pivot_Aerien_Nine
+POSTES_COURTS = {"GOALKEEPER": "Gardien", "CENTRAL_DEFENDER": "Défenseur central", "LEFT_WINGBACK_DEFENDER": "Latéral gauche",
+                 "RIGHT_WINGBACK_DEFENDER": "Latéral droit", "DEFENSE_MIDFIELD": "Milieu défensif",
+                 "CENTRAL_MIDFIELD": "Milieu central", "DEFENSE_CENTRAL_MIDFIELD": "Milieu central",
+                 "ATTACKING_MIDFIELD": "Meneur", "LEFT_WINGER": "Ailier gauche", "RIGHT_WINGER": "Ailier droit",
+                 "CENTER_FORWARD": "Avant-centre"}
+
+
+PRESENTATION_DEFAUT = "Nouvelle"      # "Classique" pour revenir a l'ancienne fiche a l'ouverture
+
+
+def fiche_nouvelle() -> bool:
+    """Presentation « Nouvelle » de la fiche complete (onglets, moins de texte)."""
+    return FV is not None and st.session_state.get("pref_fiche", PRESENTATION_DEFAUT) == "Nouvelle"
+
+
+def choix_presentation(cle_w: str) -> None:
+    if FV is None:
+        return
+    k = f"pres_{cle_w}"
+    st.session_state[k] = st.session_state.get("pref_fiche", PRESENTATION_DEFAUT)
+
+    def memoriser():
+        st.session_state["pref_fiche"] = st.session_state.get(k) or PRESENTATION_DEFAUT
+
+    st.segmented_control("Présentation", ["Classique", "Nouvelle"], key=k, on_change=memoriser,
+                         label_visibility="collapsed", width="content",
+                         help="Nouvelle : fiche par onglets, piliers en camembert, moins de texte, "
+                              "chaque chiffre situé parmi les joueurs du poste.")
+
+
+def piliers_camembert(defaut: bool = False) -> bool:
+    return FV is not None and st.session_state.get("pref_piliers", "Camembert" if defaut else "Barres") == "Camembert"
+
+
+def choix_vue_piliers(cle_w: str, defaut: bool = False) -> bool:
+    """Bascule Barres / Camembert, la meme partout dans l'app. Renvoie True pour le camembert."""
+    if FV is None:
+        return False
+    k = f"vuep_{cle_w}"
+    st.session_state[k] = "Camembert" if piliers_camembert(defaut) else "Barres"
+
+    def memoriser():
+        st.session_state["pref_piliers"] = st.session_state.get(k) or "Barres"
+
+    st.segmented_control("Piliers", ["Barres", "Camembert"], key=k, on_change=memoriser,
+                         label_visibility="collapsed", width="content",
+                         format_func=lambda x: {"Barres": ":material/bar_chart: ", "Camembert": ":material/donut_large: "}[x] + tr(x))
+    return piliers_camembert(defaut)
+
+
+@st.cache_resource(show_spinner=False)
+def _reperes(_mtime: float) -> dict:
+    d = pd.read_parquet(REPERES_F)
+    q = d[[f"q{i}" for i in range(101)]].to_numpy(float)
+    return {(s, g, m): q[i] for i, (s, g, m) in enumerate(zip(d["source"], d["groupe"], d["mesure"]))}
+
+
+def repere(source: str, groupe, mesure: str):
+    """101 quantiles de la population de comparaison, ou None."""
+    if not REPERES_F.exists():
+        return None
+    return _reperes(REPERES_F.stat().st_mtime).get((source, str(groupe), mesure))
+
+
+def _refs_rcsc(arch: str) -> pd.DataFrame:
+    """Joueurs du RCSC a ce poste cette saison : triangles noirs sous les courbes."""
+    return requete(f"""SELECT playerId, squadId, iterationId, position, nom FROM v_joueurs
+        WHERE squadId=374 AND archetype=? AND {FIN_SAISON_SQL} =
+              (SELECT max({FIN_SAISON_SQL}) FROM v_joueurs WHERE squadId=374)
+        QUALIFY row_number() OVER (PARTITION BY playerId ORDER BY minutes_jouees DESC) = 1""", (arch,))
+
+
+def _refs_metriques(arch: str) -> dict:
+    """metrique -> [(nom, valeur)] des joueurs du RCSC a ce poste."""
+    r = _refs_rcsc(arch)
+    if r.empty:
+        return {}
+    v = requete("""SELECT playerId, iterationId, position, metrique, valeur_brute FROM fait_metrique
+        WHERE squadId=374 AND iterationId=? AND archetype=?""", (int(r["iterationId"].iloc[0]), arch))
+    v = v.merge(r, on=["playerId", "iterationId", "position"])
+    return {m: list(zip(g["playerId"], g["nom"], g["valeur_brute"])) for m, g in v.groupby("metrique")}
+
+
+def mesures_piliers(cle: tuple, arch: str) -> dict:
+    """pilier (nom technique) -> ses metriques, pretes pour fiche_visuelle.bande."""
+    from statistics import NormalDist
+    phi = NormalDist().cdf
+    met = requete("""SELECT metrique, pilier, valeur_brute, z, poids_dans_pilier, plus_haut_est_mieux
+        FROM fait_metrique WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?
+        ORDER BY poids_dans_pilier DESC""", cle)
+    refs, out = _refs_metriques(arch), {}
+    for p, g in met.groupby("pilier", sort=False):
+        tot = g["poids_dans_pilier"].sum() or 1
+        out[p] = [dict(libelle=r.metrique if anglais() else _LIB_METRIQUES.get(r.metrique, r.metrique),
+                       valeur=r.valeur_brute, pct=round(phi(r.z) * 100) if pd.notna(r.z) else None,
+                       q=repere("metrique", arch, r.metrique), inverse=not r.plus_haut_est_mieux,
+                       aide=f"{r.poids_dans_pilier / tot * 100:.0f} % " + tr("du pilier") + ". "
+                            + tr("Plus haut = mieux." if r.plus_haut_est_mieux else "Plus bas = mieux : l'échelle est retournée, "
+                                 "la droite reste le bon côté."),
+                       reperes=[(n, v) for pid, n, v in refs.get(r.metrique, []) if int(pid) != cle[0]])
+                  for r in g.itertuples() if pd.notna(r.valeur_brute)]
+    return out
+
+
+def _phrase_positionnement(ctx) -> dict:
+    if ctx is None:
+        return {}
+    return {"positionnement": f"{FEUX_DEFENSE.get(ctx['defense'], '')} {tr('Défense de l’équipe')} : {tr(ctx['defense'])} · "
+                              f"{tr('effet du collectif sur la note')} {int(round(ctx['effet'])):+d}. "
+                              + str(ctx["phrase_en"] if anglais() else ctx["phrase_fr"])}
+
+
+def piliers_en_camembert(cle: tuple, arch: str, ctx, cle_w: str, centre=None, compact: bool = False) -> bool:
+    pil = requete("""SELECT pilier, percentile, poids FROM fait_pilier
+        WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=? ORDER BY poids DESC""", cle)
+    if pil.empty:
+        return False
+    pil = ajuster_piliers(pil, tuple(cle))
+    FV.camembert(f"{cle_w}_{_cle_texte(cle)}{'_en' if anglais() else ''}", pil, arch,
+                 {p: tr(nom_pilier(p, arch)) for p in pil["pilier"]}, mesures_piliers(cle, arch), tr, centre=centre,
+                 compact=compact, extra=_phrase_positionnement(ctx))
+    return True
+
+
+def _neutre(mesure: str) -> bool:
+    """Mesures de role ou de volume : ni qualite ni defaut, jamais dans « Ressort / À surveiller »."""
+    return mesure.startswith("pression_") or mesure in ("part_air_fp", "volume")
+
+
+def afficher_mesures(lignes: list[dict], titre_pct: str) -> None:
+    """Lignes indicateur / valeur / percentile / lecture des blocs Sous pression, Pivot et CPA : tableau (fiche
+    classique) ou bandes de distribution (nouvelle fiche). « _m » = (valeur, format, source, groupe, mesure, refs)."""
+    if fiche_nouvelle() and all("_m" in x for x in lignes):
+        ms = []
+        for x in lignes:
+            val, fmt, source, groupe, mesure, refs = x["_m"]
+            q, pct, pos, note = repere(source, groupe, mesure), x["percentile"], val, None
+            f = fmt.format
+            # Pivot et CPA : le percentile porte sur la valeur ramenee vers la mediane quand le volume est petit.
+            # La place sur la courbe suit le percentile ; la valeur retenue est ecrite si elle differe nettement.
+            if q is not None and source in ("pivot", "cpa") and mesure != "volume" and pct is not None:
+                pos = float(np.interp(pct, np.arange(101), q))
+                if abs(pos - val) > 0.25 * (q[90] - q[10]):
+                    note = f"{tr('retenu')} {f(pos)}"
+            ms.append(dict(libelle=tr(x["indicateur"]), valeur=val, pct=pct, q=q, x=pos, fmt=f, aide=tr(x["lecture"]),
+                           note=note, reperes=refs, neutre=_neutre(mesure)))
+        FV.bandes(ms, tr)
+        return
+    st.dataframe(pd.DataFrame([{k: v for k, v in x.items() if k != "_m"} for x in lignes]), hide_index=True, width="stretch",
+                 column_config={
+                     "indicateur": st.column_config.TextColumn("Indicateur"),
+                     "valeur": st.column_config.TextColumn("Valeur", width="small"),
+                     "percentile": st.column_config.ProgressColumn(titre_pct, min_value=0, max_value=100, format="P%.0f"),
+                     "lecture": st.column_config.TextColumn("Comment le lire", width="large")})
+
+
+def notes_fiche(texte: str, courbes: bool = True) -> None:
+    """Explications longues : sous le bloc (classique) ou repliees sous une fleche (nouvelle fiche)."""
+    if not texte:
+        return
+    if fiche_nouvelle():
+        with st.expander("Comprendre ces chiffres", icon=":material/help:"):
+            if courbes:
+                st.markdown("Courbe grise : répartition des joueurs du poste. Pointillés : médiane. Trait vert : seuil du "
+                            "top 10 %. Rond : le joueur. Triangles noirs : joueurs du Sporting au même poste.")
+            st.caption(texte)
+    else:
+        st.caption(texte)
+
+
+def resume_en_clair(j, cle: tuple, arch: str, piliers: pd.DataFrame) -> None:
+    """Deux ou trois phrases simples : niveau, qualites, limites, solidite de la lecture."""
+    phrases = []
+    poste = tr(ARCHETYPES[arch]).lower()
+    if pd.notna(j.get("percentile")):
+        p = float(j.percentile)
+        phrases.append(f"{tr('Niveau')} {tr(FV.mot(p))} : {tr('son score dépasse celui de')} {p:.0f} % "
+                       f"{tr('des joueurs évalués au poste')} ({poste}), {tr('tous championnats confondus')}.")
+    d = piliers.dropna(subset=["percentile"])
+    nom = lambda x: f"{FV.nom(x.pilier, tr, nom_pilier(x.pilier, arch)).lower()} ({x.percentile:.0f})"   # noqa: E731
+    haut = d[d["percentile"] >= 65].sort_values("percentile", ascending=False).head(3)
+    bas = d[d["percentile"] <= 35].sort_values("percentile").head(3)
+    if len(haut):
+        phrases.append(f"{tr('Ce qu’il fait le mieux')} : " + ", ".join(nom(x) for x in haut.itertuples()) + ".")
+    if len(bas):
+        phrases.append(f"{tr('Là où il est moins bon')} : " + ", ".join(nom(x) for x in bas.itertuples()) + ".")
+    if echantillon_reduit(j.minutes):
+        phrases.append(f"{tr('À confirmer : seulement')} {j.minutes:.0f} {tr('minutes jouées à ce poste')}.")
+    if phrases:
+        FV.en_clair(phrases, tr)
+
+
+def _matchs_joueur(pid: int) -> pd.DataFrame:
+    """Tous ses matchs joues (une ligne par match x archetype), toutes saisons."""
+    if not MATCHS_F or not CALENDRIER_F.exists():
+        return pd.DataFrame()
+    return requete("""SELECT m.*, c.date, c.domicile, c.exterieur, c.buts_dom, c.buts_ext
+        FROM read_parquet(?) m JOIN read_parquet(?) c USING (iterationId, matchId)
+        WHERE m.playerId = ? ORDER BY c.date""", ([str(f) for f in MATCHS_F], str(CALENDRIER_F), int(pid)))
+
+
+def _saisons_evolution(cle: tuple, tous: pd.DataFrame) -> tuple[list, str]:
+    """Saisons du joueur pour fiche_visuelle.evolution : blocs de forme et calendrier complet de son club."""
+    pid, sid, iid, _, arch = cle
+    m = _matchs_joueur(pid)
+    if m.empty:
+        return [], ""
+    qm, qb = repere("niveau", arch, "match"), repere("niveau", arch, "bloc")
+    centile = lambda v, q: float(np.interp(v, q, np.arange(101))) if q is not None else 50.0   # noqa: E731
+    info = requete("SELECT iterationId, season, competition FROM dim_saison").set_index("iterationId")
+    clubs = requete("SELECT squadId, club FROM dim_club").set_index("squadId")["club"].to_dict()
+    out = []
+    for (it, sq), g in m.groupby(["iterationId", "squadId"]):
+        if it not in info.index:
+            continue
+        s, comp = info.loc[it, "season"], info.loc[it, "competition"]
+        cal = requete("""SELECT * FROM read_parquet(?) WHERE iterationId = ? AND (domicile = ? OR exterieur = ?) AND collecte
+            ORDER BY date""", (str(CALENDRIER_F), int(it), int(sq), int(sq)))
+        feuille = requete("SELECT matchId, playerId, statut FROM read_parquet(?) WHERE squadId = ?",
+                          (str(FEUILLES_F), int(sq))) if FEUILLES_F.exists() else pd.DataFrame(columns=["matchId", "playerId"])
+        feuille = feuille[feuille["matchId"].isin(cal["matchId"])]
+        couverts = set(feuille["matchId"])
+        groupe_ = set(feuille.loc[feuille["playerId"] == pid, "matchId"])
+        par_match = dict(tuple(g.groupby("matchId")))
+        # Transfert : les matchs non joues de l'ancien club s'arretent a son premier match ailleurs, ceux du nouveau
+        # commencent apres son dernier match ailleurs (sinon tout le reste de la saison passerait pour « pas joue »).
+        ailleurs = m[m["squadId"] != sq]["date"]
+        apres, avant = ailleurs[ailleurs > g["date"].max()].min(), ailleurs[ailleurs < g["date"].min()].max()
+        lm = []
+        for c in cal.itertuples():
+            dom = int(c.domicile) == int(sq)
+            adv = int(c.exterieur if dom else c.domicile)
+            bp, bc = (c.buts_dom, c.buts_ext) if dom else (c.buts_ext, c.buts_dom)
+            x = dict(id=int(c.matchId), d=f"{c.date:%Y-%m-%d}", adv=clubs.get(adv, "?"), img=url_blason(adv),
+                     lieu=tr("dom.") if dom else tr("ext."), min=0,
+                     sc=f"{int(bp)}-{int(bc)}" if pd.notna(bp) and pd.notna(bc) else "")
+            j_ = par_match.get(c.matchId)
+            if j_ is None:
+                if (pd.notna(apres) and c.date >= apres) or (pd.notna(avant) and c.date <= avant):
+                    continue
+                code = "B" if c.matchId in groupe_ else "H" if c.matchId in couverts else "?"
+                x.update(code=code, st=tr({"B": "Sur le banc, pas entré", "H": "Hors du groupe", "?": "N'a pas joué"}[code]))
+            else:
+                # Au poste de la fiche si possible ; sinon le poste ou il a le plus joue ce jour-la (barre pale).
+                ici = j_[j_["archetype"] == arch]
+                r_ = (ici if not ici.empty else j_).sort_values("minutes", ascending=False)
+                w = r_["minutes"].clip(lower=1)
+                niv = float((r_["niveau"] * w).sum() / w.sum()) if not ici.empty else float(r_["niveau"].iloc[0])
+                a_ = arch if not ici.empty else str(r_["archetype"].iloc[0])
+                q_ = qm if a_ == arch else repere("niveau", a_, "match")
+                mn = int(j_.drop_duplicates("position")["minutes"].sum())
+                x.update(min=max(mn, 1), niv=round(niv, 1), coul=FV.couleur(centile(niv, q_)), autre=ici.empty,
+                         pal=tr({"haut": "Top", "milieu": "Mid" if anglais() else "Milieu", "bas": "Bas"}.get(str(r_["palier"].iloc[0]), "")),
+                         po=tr(POSTES_COURTS.get(str(r_["position"].iloc[0]), str(r_["position"].iloc[0]))))
+            lm.append(x)
+        b = tous[(tous["iterationId"] == it) & (tous["squadId"] == sq)].sort_values("bloc", ascending=False) \
+            if not tous.empty else pd.DataFrame()
+        blocs = [dict(d0=f"{pd.Timestamp(r.date_debut):%Y-%m-%d}", d1=f"{pd.Timestamp(r.date_fin):%Y-%m-%d}",
+                      niv=round(float(r.performance), 1), min=int(r.minutes), n=int(r.matchs),
+                      coul=FV.couleur(centile(r.performance, qb))) for r in b.itertuples()]
+        out.append(dict(id=f"{it}-{sq}", nom=f"{s} · {clubs.get(int(sq), '?')}", court=str(s), comp=str(comp), blocs=blocs,
+                        matchs=lm, _fin=(fin_saison(s), str(g["date"].max()))))
+    out.sort(key=lambda x: x.pop("_fin"))
+    noms = [x["nom"] for x in out]
+    for x in out:                       # deux competitions la meme saison (championnat et coupe d'Europe)
+        if noms.count(x["nom"]) > 1:
+            x["nom"] = f"{x['nom']} · {x['comp']}"
+    defaut = f"{int(iid)}-{int(sid)}"
+    if defaut not in {x["id"] for x in out}:
+        return [], ""
+    garder = [x for x in out if x["id"] == defaut or x in out[-6:]]
+    return garder, defaut
+
+
+def evolution_interactive(cle: tuple, tous: pd.DataFrame) -> bool:
+    """Graphique « Évolution » cliquable. False : donnees absentes, l'ancien graphique prend le relais."""
+    if FV is None or BASE_JEUNES:
+        return False
+    try:
+        saisons_, defaut = _saisons_evolution(cle, tous)
+    except duckdb.Error:
+        return False
+    if not saisons_:
+        return False
+    qm, qb = repere("niveau", cle[-1], "match"), repere("niveau", cle[-1], "bloc")
+    FV.evolution(f"{_cle_texte(cle)}{'_en' if anglais() else ''}", saisons_, defaut,
+                 {"match": float(qm[50]) if qm is not None else 40.0, "bloc": float(qb[50]) if qb is not None else 50.0}, tr)
+    return True
+
+
 def section_forme(cle: tuple, d, piliers: pd.DataFrame, saison_fiche: str, competition: str) -> None:
     st.markdown("##### :material/show_chart: Évolution sur la saison")
     blocs = lignes_joueur("fait_forme", cle, "bloc")
     titre, phrase = verdict_forme(d, blocs)
-    st.markdown(f"{titre}  \n{phrase}")
+    if fiche_nouvelle():        # 20/12/2026 : une ligne, le reste dans le volet « Comprendre ces chiffres »
+        st.markdown(titre + (f" · niveau **{d.perf_recent:.0f}** sur ses {d.matchs_recent:.0f} derniers matchs, "
+                             f"**{d.perf_avant:.0f}** avant" if pd.notna(d.progression) else ""))
+    else:
+        st.markdown(f"{titre}  \n{phrase}")
     tous = lignes_forme_etendue(cle, competition)
     autres = sorted(tous.loc[tous["contexte"] == "meme", "saison"].unique(), key=fin_saison)
+    _interactif = evolution_interactive(cle, tous)
     if len(tous) >= 2:
-        st.plotly_chart(graphe_forme(tous), width="stretch", key=f"forme_{cle}")
+        if not _interactif:
+            st.plotly_chart(graphe_forme(tous), width="stretch", key=f"forme_{cle}")
         bloc = int(PARAMS["forme_bloc_minutes"])
         ecart = requete("""SELECT stddev(performance - moyenne) AS s FROM (
             SELECT performance, sum(performance * minutes) OVER w / sum(minutes) OVER w AS moyenne
@@ -3586,8 +3894,13 @@ def section_forme(cle: tuple, d, piliers: pd.DataFrame, saison_fiche: str, compe
         texte += autre_contexte
         if autre_contexte and not autres:
             texte += f" Le verdict ci-dessus ne porte que sur la saison {saison_fiche}."
-        st.caption(texte)
-    elif not tous.empty:
+        if fiche_nouvelle():
+            with st.expander("Comprendre ces chiffres", icon=":material/help:"):
+                st.markdown(phrase)
+                st.caption(texte)
+        else:
+            st.caption(texte)
+    elif not tous.empty and not _interactif:
         st.caption("Un seul bloc de matchs disponible : pas de courbe possible.")
 
 
@@ -3609,7 +3922,11 @@ def section_adversaire(cle: tuple, d, saison_fiche: str) -> None:
         autres = autres_saisons(tous, cle[2])
         if autres:
             texte += _texte_continuite(autres, saison_fiche, "Barres grises hachurées. ")
-        st.caption(texte)
+        if fiche_nouvelle():
+            with st.expander("Comprendre ces chiffres", icon=":material/help:"):
+                st.caption(texte)
+        else:
+            st.caption(texte)
 
 
 STATUT_PROFIL = {"partiel": "partiel : une partie du profil n'est pas mesurée",
@@ -3651,7 +3968,11 @@ def section_profils(cle: tuple, minutes=None) -> None:
             lignes = ([f"✓ {t}" for t in _morceaux(r.criteres_ok)]
                       + [f"⚠ {t}" for t in _morceaux(r.vigilance)]
                       + [f"· {t}" for t in _morceaux(r.info_style)])
-            st.caption("  \n".join(lignes))
+            if fiche_nouvelle():
+                with st.expander("Pourquoi"):
+                    st.caption("  \n".join(lignes))
+            else:
+                st.caption("  \n".join(lignes))
 
     notes = []
     if echantillon_reduit(minutes):
@@ -3674,7 +3995,7 @@ def section_profils(cle: tuple, minutes=None) -> None:
                  "Vigilance = point d'attention sur un non-négociable du profil ; l'info de style (zones de "
                  "touches, jeu en retrait, jeu sous pression) est descriptive, elle ne compte pas dans le "
                  "score.")
-    st.caption("  \n".join(notes))
+    notes_fiche("  \n".join(notes), courbes=False)
 
     with st.expander(f"Détail des {len(prof)} profils du poste"):
         st.dataframe(
@@ -3751,6 +4072,15 @@ def pivot_fiabilites() -> pd.DataFrame:
         return pd.DataFrame()
 
 
+def _refs_pivot(sauf: int) -> pd.DataFrame:
+    """Avant-centres du RCSC de la saison, places sur les courbes du pivot aerien."""
+    r = _refs_rcsc("NINE")
+    if r.empty:
+        return r
+    return requete("SELECT * FROM fait_pivot WHERE iterationId = ? AND pivot_n >= 15", (int(r["iterationId"].iloc[0]),)) \
+        .merge(r[["playerId", "nom"]][r["playerId"] != sauf], on="playerId")
+
+
 def section_pivot(j) -> None:
     """Bloc « Pivot aérien » des avant-centres : lecture a part, hors score V10."""
     if getattr(j, "archetype_courant", None) != "NINE" or not pivot_dispo():
@@ -3779,20 +4109,20 @@ def section_pivot(j) -> None:
               help=(f"Indice {d.pivot_fiabilite:.2f} = n / (n + {k:.0f}). Il faut environ {k:.0f} ballons "
                     "pour une lecture à moitié fiable (mesuré sur les matchs pairs et impairs)." if k else None))
     lignes = []
+    _jeu = JEU_SAISONS.get(str(j.saison), "cours")
+    _r9 = _refs_pivot(int(j.playerId)) if fiche_nouvelle() else pd.DataFrame()
     for cle_pct, cle_val, libelle, fmt, aide in PIVOT_LIGNES:
         val = d.get(cle_val)
         if val is None or pd.isna(val):
             continue
         pct = d.get(cle_pct)
+        _q = repere("pivot", _jeu, cle_pct.removeprefix("pct_pivot_"))
         lignes.append({"indicateur": libelle, "valeur": fmt.format(val),
-                       "percentile": float(pct) if pct is not None and pd.notna(pct) else None, "lecture": aide})
-    st.dataframe(pd.DataFrame(lignes), hide_index=True, width="stretch",
-                 column_config={
-                     "indicateur": st.column_config.TextColumn("Indicateur"),
-                     "valeur": st.column_config.TextColumn("Valeur", width="small"),
-                     "percentile": st.column_config.ProgressColumn(
-                         "Percentile des avant-centres", min_value=0, max_value=100, format="P%.0f"),
-                     "lecture": st.column_config.TextColumn("Comment le lire", width="large")})
+                       "percentile": float(pct) if pct is not None and pd.notna(pct) else None, "lecture": aide,
+                       "_m": (val, fmt, "pivot", _jeu, cle_pct.removeprefix("pct_pivot_"),
+                              [(r_["nom"], float(np.interp(r_[cle_pct], np.arange(101), _q)))
+                               for _, r_ in _r9.iterrows() if _q is not None and pd.notna(r_[cle_pct])])})
+    afficher_mesures(lignes, "Percentile des avant-centres")
     style = []
     if d.pivot_gagnes:
         style.append(f"remise de la tête sur {d.pivot_remise_tete:.0%} des ballons gagnés")
@@ -3803,7 +4133,7 @@ def section_pivot(j) -> None:
     if d.pivot_buts10:
         style.append(f"{int(d.pivot_buts10)} but(s) de son équipe dans les 10 s")
     st.caption("Style : " + ", ".join(style) + "." if style else "")
-    st.caption(f"Score brut (sans retour vers la moyenne) : {d.pivot_score_brut:.0f}. Centiles parmi les "
+    notes_fiche(f"Score brut (sans retour vers la moyenne) : {d.pivot_score_brut:.0f}. Centiles parmi les "
                "avant-centres de la même saison (au moins 15 ballons), toutes ligues confondues : le niveau "
                "du championnat n'est pas corrigé. Lecture à part, elle n'entre pas dans le score.")
 
@@ -3869,10 +4199,12 @@ def section_cpa(j) -> None:
     if not presents:
         return
     st.markdown("#### :material/flag: Coups de pied arrêtés · bêta")
-    st.caption("Toute la carrière disponible (saisons récentes plus lourdes : ×0,7 par saison d'écart), toutes "
+    notes_fiche("Toute la carrière disponible (saisons récentes plus lourdes : ×0,7 par saison d'écart), toutes "
                "ligues confondues. Score masqué quand la fiabilité du pilier est faible. Lecture à part, elle "
                "n'entre pas dans le score.")
     fi = cpa_fiabilites()
+    if fiche_nouvelle():
+        presents.sort(key=lambda p: -float(np.nan_to_num(d.get(f"cpa_{p[0]}_fiabilite") or 0)))
     onglets = st.tabs([p[1] for p in presents])
     for (cle, titre, unite, lignes_def), ong in zip(presents, onglets):
         with ong:
@@ -3902,15 +4234,14 @@ def section_cpa(j) -> None:
                     continue
                 pct = d.get(f"pct_{pre}{mes}")
                 lignes.append({"indicateur": libelle, "valeur": fmt.format(val),
-                               "percentile": float(pct) if pct is not None and pd.notna(pct) else None, "lecture": aide})
-            if lignes:
-                st.dataframe(pd.DataFrame(lignes), hide_index=True, width="stretch",
-                             column_config={
-                                 "indicateur": st.column_config.TextColumn("Indicateur"),
-                                 "valeur": st.column_config.TextColumn("Valeur", width="small"),
-                                 "percentile": st.column_config.ProgressColumn(
-                                     "Percentile", min_value=0, max_value=100, format="P%.0f"),
-                                 "lecture": st.column_config.TextColumn("Comment le lire", width="large")})
+                               "percentile": float(pct) if pct is not None and pd.notna(pct) else None, "lecture": aide,
+                               "_m": (val, fmt, "cpa", cle, mes, ())})
+            if lignes and fiche_nouvelle() and classe == "faible":     # peu d'actions : chiffres sous une fleche
+                st.caption("⚠ Trop peu d'actions pour un score fiable.")
+                with st.expander("Voir quand même les chiffres"):
+                    afficher_mesures(lignes, "Percentile")
+            elif lignes:
+                afficher_mesures(lignes, "Percentile")
             extra = []
             if cle == "centreur" and pd.notna(d.get(pre + "n_corners")):
                 extra.append(f"{int(d[pre + 'n_corners'])} corners, {int(d[pre + 'n'] - d[pre + 'n_corners'])} coups francs")
@@ -3928,7 +4259,7 @@ def section_cpa(j) -> None:
                 extra.append(f"score brut {d[pre + 'score_brut']:.0f}" + (" (indicatif : fiabilité faible)" if classe == "faible" else ""))
             if extra:
                 st.caption(" · ".join(extra) + ".")
-            if classe == "faible":
+            if classe == "faible" and not (lignes and fiche_nouvelle()):
                 st.caption("⚠ Trop peu d'actions pour un score fiable : percentiles à titre indicatif.")
 
 
@@ -3989,20 +4320,15 @@ def section_pression_hauteur(d, reduit: bool) -> None:
         pct = d.get(cle_pct)
         lignes.append({"indicateur": libelle, "valeur": fmt.format(val),
                        "percentile": float(pct) if pct is not None and pd.notna(pct) and pct >= 0 else None,
-                       "lecture": aide})
+                       "lecture": aide,
+                       "_m": (val, fmt, "pression", f"{d['pos']}|{d['jeu_saisons']}", cle_val, ())})
     if not lignes:
         return
     if not st.toggle("Détail sol / aérien", key=f"pression_hauteur_{d['playerId']}_{d['iterationId']}",
                      help="Sépare la pression selon la hauteur du ballon : passes et réceptions au sol "
                           "ou aériennes. Percentiles par poste parmi les joueurs mesurés."):
         return
-    st.dataframe(pd.DataFrame(lignes), hide_index=True, width="stretch",
-                 column_config={
-                     "indicateur": st.column_config.TextColumn("Indicateur"),
-                     "valeur": st.column_config.TextColumn("Valeur", width="small"),
-                     "percentile": st.column_config.ProgressColumn(
-                         "Percentile du poste", min_value=0, max_value=100, format="P%.0f"),
-                     "lecture": st.column_config.TextColumn("Comment le lire", width="large")})
+    afficher_mesures(lignes, "Percentile du poste")
     st.caption("Pas de réussite des passes aériennes sous pression : mesure trop instable d'une moitié de "
                "saison à l'autre (fidélité 0,38, même comparée à l'attendu)."
                + (" Moins de 900 minutes : à lire comme une tendance." if reduit else ""))
@@ -4054,16 +4380,11 @@ def section_pression(j) -> None:
         pct = d.get(cle_pct) if cle_pct else None
         lignes.append({"indicateur": libelle, "valeur": fmt.format(val),
                        "percentile": float(pct) if pct is not None and pd.notna(pct) and pct >= 0 else None,
-                       "lecture": aide})
+                       "lecture": aide,
+                       "_m": (val, fmt, "pression", f"{d['pos']}|{d['jeu_saisons']}", cle_val, ())})
     if not lignes:
         return
-    st.dataframe(pd.DataFrame(lignes), hide_index=True, width="stretch",
-                 column_config={
-                     "indicateur": st.column_config.TextColumn("Indicateur"),
-                     "valeur": st.column_config.TextColumn("Valeur", width="small"),
-                     "percentile": st.column_config.ProgressColumn(
-                         "Percentile du poste", min_value=0, max_value=100, format="P%.0f"),
-                     "lecture": st.column_config.TextColumn("Comment le lire", width="large")})
+    afficher_mesures(lignes, "Percentile du poste")
 
     section_pression_hauteur(d, reduit)
 
@@ -4112,7 +4433,7 @@ def section_pression(j) -> None:
                         f"{MINUTES_FIABLES} minutes, donc la sienne. " if court else "")
                      + "Au-dessus de 0,60 la mesure décrit le joueur ; en dessous elle décrit surtout "
                        "son équipe et son volume de jeu.")
-    st.caption("  \n".join(notes))
+    notes_fiche("  \n".join(notes))
 
 
 # ================================================================= heatmap
@@ -4409,7 +4730,7 @@ def _bloc_heatmap(h: dict, cle: str, alertes: list[str] | None = None, libelle: 
     notes.append("Chaque action est placée à ses coordonnées réelles (événements Impect, cases de 2,5 m), "
                  "pour ce poste seulement. Le haut de la carte est le côté gauche du joueur. Le tableau "
                  "donne la part des actions par couloir et par tiers Impect. Descriptif : hors score.")
-    st.caption("  \n".join(notes))
+    notes_fiche("  \n".join(notes), False)
 
 
 # ======================================================== profils similaires
@@ -5217,7 +5538,7 @@ def bloc_skillcorner(j) -> None:
                                       for k in ordre], hoverinfo="text"))
     fig.add_vline(x=50, line_dash="dot", line_color="#888888")
     fig.update_layout(height=300, margin=dict(l=10, r=30, t=30, b=20), xaxis=dict(range=[0, 108], title=None),
-                      yaxis=dict(autorange="reversed"), title=dict(text=tr("Scores physiques (0-100, 50 = médiane du championnat)"), font=dict(size=13)))
+                      yaxis=dict(autorange="reversed"), showlegend=False, title=dict(text=tr("Scores physiques (0-100, 50 = médiane du championnat)"), font=dict(size=13)))
     lignes_cliquables(fig, noms)   # 04/12/2026 : clic sur un score -> ses métriques
     c1, c2 = st.columns(2)
     ev_sck = c1.plotly_chart(fig, width="stretch", key=f"sck_scores_{int(j.playerId)}_{i}",
@@ -5239,8 +5560,8 @@ def bloc_skillcorner(j) -> None:
                        legend=dict(orientation="h", y=1.12, x=0, font=dict(size=11)),
                        title=dict(text=tr("Avec et sans ballon, par 30 min de possession"), font=dict(size=13)))
     c2.plotly_chart(fig2, width="stretch", key=f"sck_tip_{int(j.playerId)}_{i}")
-    st.caption(tr("Avec ballon (TIP) / sans ballon (OTIP) : minutes où son équipe a / n'a pas le ballon (pas le joueur "
-                  "lui-même), ballon en jeu seulement. Barres = centile, étiquette = valeur par 30 min de TIP ou d'OTIP."))
+    notes_fiche(tr("Avec ballon (TIP) / sans ballon (OTIP) : minutes où son équipe a / n'a pas le ballon (pas le joueur "
+                  "lui-même), ballon en jeu seulement. Barres = centile, étiquette = valeur par 30 min de TIP ou d'OTIP."), False)
 
     # 04/12/2026 (Alex) : détail du score cliqué (valeur brute, centile, sens)
     try:
@@ -5374,6 +5695,151 @@ def bloc_transferroom(j) -> None:
                         hide_index=True, width="stretch", height=230)
 
 
+def _lire_piliers(cle: tuple):
+    """Piliers ajustes au niveau du club et contexte du pilier positionnement."""
+    piliers = requete("""SELECT pilier, percentile, poids, progression FROM fait_pilier
+        WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?
+        ORDER BY poids DESC""", cle)
+    piliers = ajuster_piliers(piliers, tuple(cle))      # 06/12/2026 : ajustes au niveau du club
+    ctx_pos = contexte_positionnement(cle) if (piliers["pilier"] == "positionnement").any() else None
+    return piliers, ctx_pos
+
+
+def _fiche_piliers_barres(cle: tuple, arch: str, piliers: pd.DataFrame, ctx_pos) -> None:
+    piliers["pilier"] = noms_piliers_feu(piliers["pilier"], arch, ctx_pos)
+    fig = px.bar(piliers, x="percentile", y="pilier", orientation="h",
+                 range_x=[0, 100], text="percentile",
+                 labels={"percentile": "Percentile du poste", "pilier": "",
+                         "percentile_brut": "Percentile brut"},
+                 hover_data={"poids": ":.1%", "percentile_brut": ":.0f"})
+    # 26/11/2026 (Alex) : meme degrade rouge -> vert que la fiche resume
+    fig.update_traces(texttemplate="%{text:.0f}", textposition="outside",
+                      marker_color=[_couleur_percentile(v) for v in piliers["percentile"]], cliponaxis=False)
+    fig.update_layout(height=360, margin=dict(l=0, r=20, t=30, b=0),
+                      yaxis=dict(autorange="reversed"),
+                      title="Piliers — survol : poids dans le score")
+    fig.add_vline(x=50, line_dash="dot", line_color="#999")
+    lignes_cliquables(fig, piliers["pilier"])
+    # 23/10/2026 : clic sur une barre -> les metriques du pilier (valeur brute et centile)
+    ev = st.plotly_chart(fig, width="stretch", key=f"fig_{cle}", on_select="rerun", selection_mode="points")
+    try:
+        pts = ev.selection.points if ev else []
+    except AttributeError:
+        pts = []
+    if k_piliers() != 0 and COEFS_PILIERS_NIVEAU:
+        st.caption(tr(f"Percentiles ajustés au niveau du club (poids {poids_courants()[1] * 100:.0f} %), "
+                      "pilier par pilier ; métriques brutes."))
+    detail_pilier(cle, arch, pts[0].get("y") if pts else None, ctx_pos)
+
+
+def _fiche_contexte(j, arch: str) -> None:
+    st.markdown("**Contexte de match**")
+    st.dataframe(pd.DataFrame({
+        "indicateur": ["Coefficient adversaire", "Coef att/def (attaque)",
+                       "Coef att/def (défense)", "Rating du club",
+                       "Rating moyen du championnat"],
+        "valeur": [n_(j.coef_adv, "{:.3f}"), n_(j.coef_att, "{:.3f}"),
+                   n_(j.coef_def, "{:.3f}"), n_(j.rating_club, "{:.3f}")
+                   + (tr(" (estimé)") if bool(j.get("niveau_estime", False) or False) else ""),
+                   n_(j.rating_ligue, "{:.3f}")]}),
+        hide_index=True, width="stretch")
+    st.markdown(f"**Points marquants**\n- Pilier le plus fort : **{nom_pilier(str(j.pilier_fort), arch)}**\n"
+                f"- Pilier le plus faible : **{nom_pilier(str(j.pilier_faible), arch)}**")
+
+
+def _fiche_fin(cle: tuple, arch: str, hist: pd.DataFrame) -> None:
+    """Points forts / faibles, autres archetypes, historique."""
+    met = requete("""SELECT metrique, pilier, valeur_brute, z FROM fait_metrique
+        WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?
+        ORDER BY z DESC""", cle)
+    met["pilier"] = noms_piliers(met["pilier"], arch)
+    if not met.empty and fiche_nouvelle():      # noms en clair et place parmi les joueurs du poste
+        ms = [m for lot in mesures_piliers(cle, arch).values() for m in lot if m["pct"] is not None]
+        ms = sorted({m["libelle"]: m for m in ms}.values(), key=lambda m: -m["pct"])
+        n_pf = min(6, len(ms) // 2)
+        for col, titre, lot in zip(st.columns(2, gap="large"), ("Points forts", "Points faibles"),
+                                   (ms[:n_pf], ms[-n_pf:][::-1] if n_pf else [])):
+            with col:
+                st.markdown(f"**{titre}**")
+                FV.bandes(lot, tr, resume=False, cle=titre, legende=titre == "Points forts", etroit=True)
+    elif not met.empty:
+        f1, f2 = st.columns(2)
+        f1.markdown("**Points forts**")
+        # Au plus la moitie des metriques de chaque cote : avec les 10 metriques
+        # du gardien, 7 + 7 ferait apparaitre les memes lignes dans les deux listes.
+        n_pf = min(7, len(met) // 2)
+        f1.dataframe(met.head(n_pf)[["metrique", "pilier", "z", "valeur_brute"]].round(2),
+                     hide_index=True, width="stretch")
+        f2.markdown("**Points faibles**")
+        f2.dataframe(met.tail(n_pf)[["metrique", "pilier", "z", "valeur_brute"]].round(2).iloc[::-1],
+                     hide_index=True, width="stretch")
+
+    a1, a2 = st.columns(2)
+    autres_arch = requete(f"""SELECT archetype, round(score,1) AS score,
+            round(qualite_actuelle,1) AS qualite, {RG} AS rang
+        FROM fait_joueur_saison
+        WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype<>?
+        ORDER BY {SC} DESC""", cle)
+    with a1:
+        st.markdown("**Autres archétypes de ce poste**")
+        if not autres_arch.empty:
+            st.dataframe(autres_arch, hide_index=True, width="stretch")
+        else:
+            st.caption("Ce poste ne correspond qu'à un seul archétype.")
+    with a2:
+        st.markdown("**Historique du joueur**")
+        if len(hist) > 1:
+            vue = hist.assign(fiche=["▶ affichée" if c else ("✓ dans les 2 graphes" if k else
+                                                              ("↗ courbe Évolution" if b else ""))
+                                     for c, k, b in zip(hist["courante"], hist["continuite"],
+                                                        hist["courbe"])])
+            st.dataframe(vue, hide_index=True, width="stretch",
+                         column_order=["saison", "club", "competition", "poste", "score",
+                                       "minutes", "fiche"])
+            st.caption("Saisons où il a assez joué pour être évalué à cet archétype. Boutons "
+                       "« Ses autres saisons » en haut de la fiche pour les ouvrir. "
+                       "« ✓ dans les 2 graphes » = même poste, club et division ; "
+                       "« ↗ courbe Évolution » = même poste, autre club et/ou championnat.")
+        else:
+            st.caption("Une seule saison évaluée à ce poste pour ce joueur.")
+
+
+def _fiche_onglets(j, cle: tuple, arch: str, hist: pd.DataFrame) -> None:
+    """Nouvelle fiche (20/12/2026, Alex) : cinq onglets au lieu d'une longue page. Seul l'onglet ouvert est calcule."""
+    o1, o2, o3, o4, o5 = st.tabs([":material/donut_large: " + tr("Piliers et profils"), ":material/show_chart: " + tr("Évolution et matchs"),
+                                  ":material/target: " + tr("Pression, pivot, CPA") if arch == "NINE" else ":material/target: " + tr("Pression et CPA"),
+                                  ":material/map: " + tr("Terrain et physique"), ":material/list_alt: " + tr("Détails")],
+                                 key="fiche_onglet", on_change="rerun")
+    if o1.open:
+        with o1:
+            piliers, ctx_pos = _lire_piliers(cle)
+            resume_en_clair(j, cle, arch, piliers)
+            if not (choix_vue_piliers("fiche", True) and piliers_en_camembert(cle, arch, ctx_pos, "fiche", j.percentile)):
+                _fiche_piliers_barres(cle, arch, piliers, ctx_pos)
+            section_profils(cle, j.minutes)
+    if o2.open:
+        with o2:
+            d = lignes_joueur("fait_joueur_saison", cle, "archetype").iloc[0]
+            piliers, ctx_pos = _lire_piliers(cle)
+            piliers["pilier"] = noms_piliers(piliers["pilier"], arch)
+            section_forme(cle, d, piliers, j.saison, j.competition)
+            section_adversaire(cle, d, j.saison)
+    if o3.open:
+        with o3:
+            section_pivot(j)
+            section_pression(j)
+            section_cpa(j)
+    if o4.open:
+        with o4:
+            section_heatmap(j)
+            bloc_skillcorner(j)
+    if o5.open:
+        with o5:
+            _fiche_fin(cle, arch, hist)
+            with st.expander("Contexte de match (coefficients du score)"):
+                _fiche_contexte(j, arch)
+
+
 def carte_joueur(j, extra=None) -> None:
     """Fiche complete d'un joueur. j doit porter une colonne archetype_courant.
     extra : fonction affichant un bloc supplementaire sous les boutons (la
@@ -5389,6 +5855,7 @@ def carte_joueur(j, extra=None) -> None:
         if (_drap := html_drapeaux(j.playerId, grand=True)):        # 13/12/2026 : nationalites
             st.markdown(_drap, unsafe_allow_html=True, width="content")
         bouton_comparer(*cle, j.nom, key=f"fiche_{_cle_texte(cle)}", libelle=":material/compare_arrows: Comparer")
+        choix_presentation("fiche")
     if j.position in POSTES_REGROUPES:
         st.caption(f":material/add: Fiche regroupée : {POSTES_REGROUPES[j.position]} additionnés (aucun des deux "
                    "n'atteint 400 minutes seul). Classée parmi les fiches du poste sans en faire partie ; "
@@ -5420,10 +5887,12 @@ def carte_joueur(j, extra=None) -> None:
                           width="stretch", help=aide):
                 ouvrir_fiche(h.playerId, h.squadId, h.iterationId, h.position, arch)
         aides = []
-        if autres["continuite"].any():
+        if fiche_nouvelle():
+            pass        # la courbe « Évolution » montre deja toutes ses saisons
+        elif autres["continuite"].any():
             aides.append("✓ = même club, même division, même poste : ajoutée en gris aux graphes "
                          "Évolution et Adversaires")
-        if autres["courbe"].any():
+        if autres["courbe"].any() and not fiche_nouvelle():
             aides.append("↗ = même poste mais autre club et/ou championnat : ajoutée en orange à la "
                          "courbe Évolution seulement")
         if aides:
@@ -5539,7 +6008,7 @@ def carte_joueur(j, extra=None) -> None:
                     _cols = st.columns([1, 1, 1, 2])
                 _cols[3].markdown(_case_niveau(j), unsafe_allow_html=True)
 
-    st.markdown(
+    _detail = (
         f"**Score {n_(j.score_v8)}** = performance {n_(j.performance)} "
         f"({n_(j.base)} de base {j.excellence:+.1f} excellence {-j.fragilite:+.1f} fragilité) "
         f"{j.aj_niveau:+.1f} niveau du club {j.aj_age:+.1f} âge  \n"
@@ -5548,6 +6017,11 @@ def carte_joueur(j, extra=None) -> None:
         + (f"  \n**Score sans l'âge {n_(j.score_sans_age)}** = le Score ci-dessus "
            f"{-j.aj_age:+.1f}, c'est-à-dire sans son ajustement d'âge"
            if SANS_AGE and pd.notna(j.get("score_sans_age")) else ""))
+    if fiche_nouvelle():
+        with st.expander("Détail du calcul du score", icon=":material/calculate:"):
+            st.markdown(_detail)
+    else:
+        st.markdown(_detail)
     if bool(j.get("niveau_estime", False) or False):
         st.caption(tr("Niveau du club estimé : Impect ne note pas les équipes de ce championnat de jeunes. "
                       "Rating calé sous le pire club de Serie B pour la Primavera 1 (championnats de jeunes "
@@ -5589,115 +6063,42 @@ def carte_joueur(j, extra=None) -> None:
             "Les profils RCSC et le jeu sous pression ci-dessous sont à prendre avec précaution : "
             "quelques matchs suffisent encore à les déplacer. Le score, lui, est calculé comme pour "
             f"tous les joueurs à partir de {MINUTES_PROFILS} minutes.", icon=":material/warning:")
+    if fiche_nouvelle():
+        _fiche_onglets(j, cle, arch, hist)
+        return
     section_profils(cle, j.minutes)
     section_pression(j)
     section_pivot(j)
     section_cpa(j)
     section_heatmap(j)
 
-    g1, g2 = st.columns([3, 2])
-    with g1:
-        piliers = requete("""SELECT pilier, percentile, poids, progression FROM fait_pilier
-            WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?
-            ORDER BY poids DESC""", cle)
-        piliers = ajuster_piliers(piliers, tuple(cle))      # 06/12/2026 : ajustes au niveau du club
-        ctx_pos = contexte_positionnement(cle) if (piliers["pilier"] == "positionnement").any() else None
+    piliers, ctx_pos = _lire_piliers(cle)
+    if choix_vue_piliers("fiche") and piliers_en_camembert(cle, arch, ctx_pos, "fiche", j.percentile):
         piliers["pilier"] = noms_piliers_feu(piliers["pilier"], arch, ctx_pos)
-        fig = px.bar(piliers, x="percentile", y="pilier", orientation="h",
-                     range_x=[0, 100], text="percentile",
-                     labels={"percentile": "Percentile du poste", "pilier": "",
-                             "percentile_brut": "Percentile brut"},
-                     hover_data={"poids": ":.1%", "percentile_brut": ":.0f"})
-        # 26/11/2026 (Alex) : meme degrade rouge -> vert que la fiche resume
-        fig.update_traces(texttemplate="%{text:.0f}", textposition="outside",
-                          marker_color=[_couleur_percentile(v) for v in piliers["percentile"]], cliponaxis=False)
-        fig.update_layout(height=360, margin=dict(l=0, r=20, t=30, b=0),
-                          yaxis=dict(autorange="reversed"),
-                          title="Piliers — survol : poids dans le score")
-        fig.add_vline(x=50, line_dash="dot", line_color="#999")
-        lignes_cliquables(fig, piliers["pilier"])
-        # 23/10/2026 : clic sur une barre -> les metriques du pilier (valeur brute et centile)
-        ev = st.plotly_chart(fig, width="stretch", key=f"fig_{cle}", on_select="rerun", selection_mode="points")
-        try:
-            pts = ev.selection.points if ev else []
-        except AttributeError:
-            pts = []
-        if k_piliers() != 0 and COEFS_PILIERS_NIVEAU:
-            st.caption(tr(f"Percentiles ajustés au niveau du club (poids {poids_courants()[1] * 100:.0f} %), "
-                          "pilier par pilier ; métriques brutes."))
-        detail_pilier(cle, arch, pts[0].get("y") if pts else None, ctx_pos)
-
-    with g2:
-        st.markdown("**Contexte de match**")
-        st.dataframe(pd.DataFrame({
-            "indicateur": ["Coefficient adversaire", "Coef att/def (attaque)",
-                           "Coef att/def (défense)", "Rating du club",
-                           "Rating moyen du championnat"],
-            "valeur": [n_(j.coef_adv, "{:.3f}"), n_(j.coef_att, "{:.3f}"),
-                       n_(j.coef_def, "{:.3f}"), n_(j.rating_club, "{:.3f}")
-                       + (tr(" (estimé)") if bool(j.get("niveau_estime", False) or False) else ""),
-                       n_(j.rating_ligue, "{:.3f}")]}),
-            hide_index=True, width="stretch")
-        st.markdown(f"**Points marquants**\n- Pilier le plus fort : **{nom_pilier(str(j.pilier_fort), arch)}**\n"
-                    f"- Pilier le plus faible : **{nom_pilier(str(j.pilier_faible), arch)}**")
+        _fiche_contexte(j, arch)
+    else:
+        g1, g2 = st.columns([3, 2])
+        with g1:
+            _fiche_piliers_barres(cle, arch, piliers, ctx_pos)
+        with g2:
+            _fiche_contexte(j, arch)
 
     # 04/12/2026 (Alex) : fiche physique SkillCorner juste sous les piliers du score
     bloc_skillcorner(j)
 
     st.markdown("#### Forme et adversaires")
     d = lignes_joueur("fait_joueur_saison", cle, "archetype").iloc[0]
-    h1, h2 = st.columns(2)
-    with h1:
+    if FV is not None and MATCHS_F and not BASE_JEUNES:     # 20/12/2026 : graphique cliquable, pleine largeur
         section_forme(cle, d, piliers, j.saison, j.competition)
-    with h2:
         section_adversaire(cle, d, j.saison)
+    else:
+        h1, h2 = st.columns(2)
+        with h1:
+            section_forme(cle, d, piliers, j.saison, j.competition)
+        with h2:
+            section_adversaire(cle, d, j.saison)
 
-    met = requete("""SELECT metrique, pilier, valeur_brute, z FROM fait_metrique
-        WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?
-        ORDER BY z DESC""", cle)
-    met["pilier"] = noms_piliers(met["pilier"], arch)
-    if not met.empty:
-        f1, f2 = st.columns(2)
-        f1.markdown("**Points forts**")
-        # Au plus la moitie des metriques de chaque cote : avec les 10 metriques
-        # du gardien, 7 + 7 ferait apparaitre les memes lignes dans les deux listes.
-        n_pf = min(7, len(met) // 2)
-        f1.dataframe(met.head(n_pf)[["metrique", "pilier", "z", "valeur_brute"]].round(2),
-                     hide_index=True, width="stretch")
-        f2.markdown("**Points faibles**")
-        f2.dataframe(met.tail(n_pf)[["metrique", "pilier", "z", "valeur_brute"]].round(2).iloc[::-1],
-                     hide_index=True, width="stretch")
-
-    a1, a2 = st.columns(2)
-    autres_arch = requete(f"""SELECT archetype, round(score,1) AS score,
-            round(qualite_actuelle,1) AS qualite, {RG} AS rang
-        FROM fait_joueur_saison
-        WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype<>?
-        ORDER BY {SC} DESC""", cle)
-    with a1:
-        st.markdown("**Autres archétypes de ce poste**")
-        if not autres_arch.empty:
-            st.dataframe(autres_arch, hide_index=True, width="stretch")
-        else:
-            st.caption("Ce poste ne correspond qu'à un seul archétype.")
-    with a2:
-        st.markdown("**Historique du joueur**")
-        if len(hist) > 1:
-            vue = hist.assign(fiche=["▶ affichée" if c else ("✓ dans les 2 graphes" if k else
-                                                              ("↗ courbe Évolution" if b else ""))
-                                     for c, k, b in zip(hist["courante"], hist["continuite"],
-                                                        hist["courbe"])])
-            st.dataframe(vue, hide_index=True, width="stretch",
-                         column_order=["saison", "club", "competition", "poste", "score",
-                                       "minutes", "fiche"])
-            st.caption("Saisons où il a assez joué pour être évalué à cet archétype. Boutons "
-                       "« Ses autres saisons » en haut de la fiche pour les ouvrir. "
-                       "« ✓ dans les 2 graphes » = même poste, club et division ; "
-                       "« ↗ courbe Évolution » = même poste, autre club et/ou championnat.")
-        else:
-            st.caption("Une seule saison évaluée à ce poste pour ce joueur.")
-
-
+    _fiche_fin(cle, arch, hist)
 
 
 # ================================================================= monitoring
@@ -7032,7 +7433,10 @@ def fiche_resume(j, ctx: str, m=None) -> None:
         legende_feux = False   # 02/12/2026 : legende des feux sous la carte (colonne droite), pas sous les piliers
         with mil:
             ctx_pos = contexte_positionnement(cle)
-            if (fig := _graphe_piliers_compact(cle, arch, ctx_pos)) is not None:
+            _camembert = choix_vue_piliers(f"res_{ctx}_{cle[0]}")
+            if _camembert and piliers_en_camembert(cle, arch, ctx_pos, f"res{ctx}", j.percentile, compact=True):
+                pass
+            elif (fig := _graphe_piliers_compact(cle, arch, ctx_pos)) is not None:
                 if ctx_pos is None:
                     st.plotly_chart(fig, width="stretch", key=f"tri_fig_{ctx}_{cle}",
                                     config={"displayModeBar": False})
