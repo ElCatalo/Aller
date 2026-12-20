@@ -3665,12 +3665,35 @@ def mesures_piliers(cle: tuple, arch: str) -> dict:
     return out
 
 
-def _phrase_positionnement(ctx) -> dict:
+def _html_contexte_positionnement(ctx) -> dict:
+    """Fiche de la defense de l'equipe, pour le panneau « positionnement » du camembert (20/12/2026). Meme contenu que
+    fiche_contexte_positionnement, en HTML : le camembert ne peut pas afficher de widgets Streamlit."""
     if ctx is None:
         return {}
-    return {"positionnement": f"{FEUX_DEFENSE.get(ctx['defense'], '')} {tr('Défense de l’équipe')} : {tr(ctx['defense'])} · "
-                              f"{tr('effet du collectif sur la note')} {int(round(ctx['effet'])):+d}. "
-                              + str(ctx["phrase_en"] if anglais() else ctx["phrase_fr"])}
+    en, e = anglais(), html.escape
+
+    def rang(v) -> str:
+        v = int(v)
+        if not en:
+            return f"{v}re" if v == 1 else f"{v}e"
+        return f"{v}{'th' if 10 <= v % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(v % 10, 'th')}"
+
+    fleche, sens = {"haut": ("↑", "la tire vers le haut"), "bas": ("↓", "la tire vers le bas")}.get(ctx["sens"], ("→", "neutre"))
+    plus = [f"{tr(lib)} ({ctx[c]:.0f})" for c, lib in _LIB_CTX if pd.notna(ctx[c]) and ctx[c] >= 60]
+    moins = [f"{tr(lib)} ({ctx[c]:.0f})" for c, lib in _LIB_CTX if pd.notna(ctx[c]) and ctx[c] <= 40]
+    t = (f"<p>{FEUX_DEFENSE.get(ctx['defense'], '')} <b>{e(tr('Défense de l’équipe'))} : {e(tr(ctx['defense']))}</b><br>"
+         f"{e(tr('Menace concédée'))} {rang(ctx['rg_menace'])} · {e(tr('entrées dans la surface'))} {rang(ctx['rg_surface'])} · "
+         f"{e(tr('xG concédés'))} {rang(ctx['rg_xg'])} ({int(ctx['n_clubs'])} {e(tr('clubs'))}, {int(ctx['matchs'])} {e(tr('matchs'))})</p>"
+         f"<p>{fleche} <b>{e(tr('Effet du collectif sur la note de positionnement défensif'))} : {e(tr(sens))} "
+         f"({int(round(ctx['effet'])):+d})</b>")
+    t += "".join(f"<br>{s} {e(' · '.join(x))}" for s, x in (("+", plus), ("−", moins)) if x) + "</p>"
+    t += f"<p><i>{e(str(ctx['phrase_en'] if en else ctx['phrase_fr']))}</i></p>"
+    if bool(ctx["peu_donnees"]):
+        t += f"<p>⚠️ {e(tr('Peu de données : moins de 10 matchs, à lire avec prudence.'))}</p>"
+    aide = tr("Feu : ce que l'équipe concède par match, comparé à son championnat (1re = concède le moins). "
+              "Flèche : note moyenne des coéquipiers comparée à 50, réduite quand il y a peu de matchs. "
+              "➕ ➖ : centile moyen des CB, FB et SIX du club (100 = bon pour la note).").replace("➕ ➖", "+ −")
+    return {"positionnement": f'<div class="ctx">{t}<p class="sous">{e(aide)}</p></div>'}
 
 
 def piliers_en_camembert(cle: tuple, arch: str, ctx, cle_w: str, centre=None, compact: bool = False) -> bool:
@@ -3681,7 +3704,9 @@ def piliers_en_camembert(cle: tuple, arch: str, ctx, cle_w: str, centre=None, co
     pil = ajuster_piliers(pil, tuple(cle))
     FV.camembert(f"{cle_w}_{_cle_texte(cle)}{'_en' if anglais() else ''}", pil, arch,
                  {p: tr(nom_pilier(p, arch)) for p in pil["pilier"]}, mesures_piliers(cle, arch), tr, centre=centre,
-                 compact=compact, extra=_phrase_positionnement(ctx))
+                 compact=compact, extra=_html_contexte_positionnement(ctx),
+                 feux={} if ctx is None else {"positionnement": FEUX_DEFENSE.get(ctx["defense"], "")},
+                 legende_feux=tr("🟢 🟠 🔴 Défense de l'équipe : clique sur positionnement défensif pour sa fiche."))
     return True
 
 

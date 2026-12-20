@@ -172,6 +172,9 @@ CSS = """
 .fv .clair{border-left:3px solid #0C0C0D;background:#F2F2EE;padding:9px 14px;font-size:14px;border-radius:0 5px 5px 0}
 .fv .clair p{margin:2px 0 0}
 .fv .pf{font-size:12.5px;margin:0 0 6px}
+.fv .ctx{border:1px solid #C9C9C2;border-radius:5px;padding:8px 11px;margin:0 0 10px;font-size:12.5px}
+.fv .ctx p{margin:0 0 5px}
+.fv .ctx .sous{font-size:11.5px;margin:0}
 .fv .leg i{display:inline-block;margin:0 5px 0 12px;font-style:normal}
 .fv .leg i:first-child{margin-left:0}
 .fv .leg .bo{width:18px;height:9px;background:#E4E4DD;border-radius:9px 9px 0 0}
@@ -359,7 +362,7 @@ def moyenne_theme(d: pd.DataFrame, ps: list[str]) -> float:
     return float(np.average(s["percentile"], weights=w if w.sum() > 0 else None)) if len(s) else float("nan")
 
 
-def _svg_camembert(d: pd.DataFrame, themes, centre, tr, compact: bool, ident: str) -> str:
+def _svg_camembert(d: pd.DataFrame, themes, centre, tr, compact: bool, ident: str, feux: dict | None = None) -> str:
     val = d.set_index("pilier")["percentile"].to_dict()
     n = sum(len(ps) for _, ps in themes)
     jeu_t, cx, cy = 0.05, 250, 222                              # jeu_t : espace entre deux thematiques
@@ -376,6 +379,8 @@ def _svg_camembert(d: pd.DataFrame, themes, centre, tr, compact: bool, ident: st
             a1, am = a + part, a + part / 2
             lignes = [_h(x) for x in tr(COURTS.get(p, p.replace("_", " "))).split("|")]
             nom = " ".join(lignes)
+            if feux and feux.get(p):                                # pastille collee au nom, toujours visible
+                lignes[-1] += " " + feux[p]
             info = f"P{v:.0f}" if v_ok else "–"
             g = [f'<g class="part" data-cle="{_h(p)}" data-theme="{_h(theme)}"><title>{nom} : {info}</title>'
                  f'<path d="{_secteur(cx, cy, r0, R, a + .012, a1 - .012)}" fill="#EFEFEA"/>']
@@ -421,12 +426,16 @@ def _svg_camembert(d: pd.DataFrame, themes, centre, tr, compact: bool, ident: st
 
 def camembert(cle: str, piliers: pd.DataFrame, arch: str, noms: dict, mesures: dict[str, list[dict]], tr, centre=None,
               compact: bool = False, extra: dict[str, str] | None = None, population: str = "des joueurs du poste",
-              poids_visible: bool = True, aide: str = "") -> None:
+              poids_visible: bool = True, aide: str = "",
+              feux: dict[str, str] | None = None, legende_feux: str = "") -> None:
     """piliers : pilier (nom technique), percentile, poids. mesures : pilier -> metriques (cf. bande).
-    extra : pilier -> phrase ajoutee dans son panneau. compact : fiche resume, panneau sous le camembert.
+    extra : pilier -> bloc HTML (deja echappe) ajoute dans son panneau ; feux : pilier -> pastille a cote de son nom. compact : fiche resume, panneau sous le camembert.
     population, poids_visible, aide : textes de la version physique (SkillCorner)."""
     themes = themes_du_poste(arch, piliers["pilier"])
-    noms = {p: nom(p, tr, noms.get(p, p)) for p in piliers["pilier"]}
+    feux = {p: f for p, f in (feux or {}).items() if f}
+    noms = {p: nom(p, tr, noms.get(p, p)) + (f" {feux[p]}" if p in feux else "") for p in piliers["pilier"]}
+    legende = (f'<p class="sous" style="margin-top:6px{";text-align:center" if compact else ""}">{_h(legende_feux)}</p>'
+               if legende_feux and any(p in feux for p in piliers["pilier"]) else "")
     d = piliers.set_index("pilier")
     ident = "".join(c for c in cle if c.isalnum())
     vide = f'<p class="sous">{_h(tr("Pas de métrique enregistrée pour ce pilier."))}</p>'
@@ -439,14 +448,14 @@ def camembert(cle: str, piliers: pd.DataFrame, arch: str, noms: dict, mesures: d
         if p in EXPLICATIONS:
             t += f'<p class="pf">{_h(tr(EXPLICATIONS[p]))}</p>'
         if extra and extra.get(p):
-            t += f'<p class="pf">{_h(extra[p])}</p>'
+            t += extra[p]
         return t + ("".join(bande(m, tr) for m in mesures.get(p, [])) or vide)
 
     retour = f'<button class="ret" data-cle="accueil">← {_h(tr("Tous les piliers"))}</button>'
     pan = []
     if compact:
         pan.append(f'<div data-panneau="accueil"><p class="sous" style="text-align:center">'
-                   f'{_h(tr("Clique sur une part ou une thématique."))}</p></div>')
+                   f'{_h(tr("Clique sur une part ou une thématique."))}</p>{legende}</div>')
     else:
         blocs = []
         for t, ps in themes:
@@ -460,12 +469,12 @@ def camembert(cle: str, piliers: pd.DataFrame, arch: str, noms: dict, mesures: d
         aide = aide or tr("Clique sur une part, une ligne ou une thématique pour voir ses métriques. Note de thématique : "
                           "moyenne de ses piliers, pondérée par leur poids dans le score.")
         pan.append(f'<div data-panneau="accueil"><div class="th">{"".join(blocs)}</div>'
-                   f'<p class="sous" style="margin-top:12px">{_h(aide)}</p></div>')
+                   f'<p class="sous" style="margin-top:12px">{_h(aide)}</p>{legende}</div>')
     for p in d.index:
         pan.append(f'<div data-panneau="{_h(p)}" style="display:none">{retour}{detail(p)}</div>')
     for t, ps in themes:
         pan.append(f'<div data-panneau="t:{_h(t)}" style="display:none">{retour}' + "<br>".join(detail(p) for p in ps) + "</div>")
-    svg = _svg_camembert(piliers, themes, centre, tr, compact, ident)
+    svg = _svg_camembert(piliers, themes, centre, tr, compact, ident, feux)
     corps = (f'<div>{svg}<div class="etroit">{"".join(pan)}</div></div>' if compact
              else f'<div class="deux"><div>{svg}</div><div>{"".join(pan)}</div></div>')
     _composant("rcsc_camembert", _JS_CAMEMBERT, CSS)(key=f"cam_{ident}", data={"id": cle, "html": corps})
