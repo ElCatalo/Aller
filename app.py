@@ -1882,7 +1882,7 @@ RECHERCHES_TYPES = {
 }
 RECHERCHES_TYPES_AIDE = {
     "SIX": "Le 6 recherché par Charleroi (régulateur / casseur technique, type Boukamir – Khalifi) : "
-           "Régulateur ou Casseur ≥ 70 de correspondance, progression passe ≥ P60, sécurité balle ≥ P70 ; "
+           "Régulateur ou Casseur ≥ 70 de correspondance, progression passe ≥ P60, perte de balle ≥ P70 ; "
            "« + création » ajoute création ≥ P40.",
     "TEN": "Le 10 complet et travailleur (type Romsaas) : création, progression passe et pressing ≥ P70, "
            "réception entre les lignes ≥ P50.",

@@ -1,7 +1,7 @@
 """Onglet « Graphiques » de la plateforme (07/12/2026, demande d'Alex).
 
 Nuages de points préfaits par thématique (passe, progression, réception, conduite, tir,
-création, interventions, pressing, sécurité balle, jeu sous pression) sur les joueurs
+création, interventions, pressing, perte de balle, jeu sous pression) sur les joueurs
 retenus par les filtres de la barre latérale, pour repérer les profils qui sortent du lot.
 
 Trois blocs dans ce module, partagés par db_build.py et app.py :
@@ -77,7 +77,7 @@ KPI_BRUTS = (
        "NUMBER_OF_PRESSES_COUNTER_PRESS",
        # 07/12/2026 : intensité du pressing (récupérations dans la transition défensive = juste après la perte)
        "BALL_WIN_NUMBER_AT_PHASE_DEFENSIVE_TRANSITION", "BALL_WIN_REMOVED_OPPONENTS_AT_PHASE_DEFENSIVE_TRANSITION"]
-    # sécurité balle
+    # perte de balle
     + ["BALL_LOSS_NUMBER", "CRITICAL_BALL_LOSS_NUMBER", "BALL_LOSS_REMOVED_TEAMMATES"]
 )
 
@@ -508,21 +508,21 @@ _m("recup_hautes_100", "Pressing", "Récupérations hautes pour 100 pressings", 
    "Ball wins in the final third relative to his pressing volume. From 100 pressures.",
    unite="", vol=lambda d: d["NUMBER_OF_PRESSES"], vmin=100, fmt=".1f")
 
-# --- sécurité balle
-_m("touches", "Sécurité balle", "Touches de balle offensives /90", "Offensive touches /90",
+# --- perte de balle
+_m("touches", "Perte de balle", "Touches de balle offensives /90", "Offensive touches /90",
    lambda d: d["OFFENSIVE_TOUCHES"], fmt=".1f")
-_m("pertes", "Sécurité balle", "Pertes de balle /90", "Ball losses /90", lambda d: d["BALL_LOSS_NUMBER"],
+_m("pertes", "Perte de balle", "Pertes de balle /90", "Ball losses /90", lambda d: d["BALL_LOSS_NUMBER"],
    "Moins = mieux.", "Less = better.", sens=-1)
-_m("pertes_100", "Sécurité balle", "Pertes pour 100 touches", "Losses per 100 touches",
+_m("pertes_100", "Perte de balle", "Pertes pour 100 touches", "Losses per 100 touches",
    lambda d: _r(d["BALL_LOSS_NUMBER"], d["OFFENSIVE_TOUCHES"], 100),
    "Moins = mieux. À partir de 300 touches.", "Less = better. From 300 touches.", unite="", sens=-1,
    vol=lambda d: d["OFFENSIVE_TOUCHES"], vmin=300, fmt=".1f")
-_m("pertes_dang_100", "Sécurité balle", "Pertes dangereuses pour 100 touches", "Dangerous losses per 100 touches",
+_m("pertes_dang_100", "Perte de balle", "Pertes dangereuses pour 100 touches", "Dangerous losses per 100 touches",
    lambda d: _r(d["CRITICAL_BALL_LOSS_NUMBER"], d["OFFENSIVE_TOUCHES"], 100),
    "Pertes qui offrent une occasion à l'adversaire (Impect « critical »). Moins = mieux. À partir de 300 touches.",
    "Losses that give the opponent a chance (Impect \"critical\"). Less = better. From 300 touches.", unite="",
    sens=-1, vol=lambda d: d["OFFENSIVE_TOUCHES"], vmin=300)
-_m("cout_pertes", "Sécurité balle", "Coéquipiers éliminés par ses pertes /90", "Teammates removed by his losses /90",
+_m("cout_pertes", "Perte de balle", "Coéquipiers éliminés par ses pertes /90", "Teammates removed by his losses /90",
    lambda d: d["BALL_LOSS_REMOVED_TEAMMATES"], "Moins = mieux.", "Less = better.", sens=-1, fmt=".1f")
 
 # --- jeu sous pression (étude de pression, colonnes de v_joueurs)
@@ -592,7 +592,7 @@ PILIERS = {
     "pressing": ("Pressing", "Pressing"),
     "aerien_defensif": ("Aérien défensif", "Defensive aerial"),
     "aerien_offensif": ("Aérien offensif", "Offensive aerial"),
-    "securite_balle": ("Sécurité balle", "Ball security"),
+    "securite_balle": ("Perte de balle", "Ball losses"),
     "arrets": ("Arrêts", "Shot stopping"),
     "sorties_profondeur": ("Sorties dans la profondeur", "Sweeping"),
     "jeu_aerien": ("Jeu aérien (gardien)", "Aerial play (goalkeeper)"),
@@ -881,7 +881,7 @@ THEMES: list[tuple[str, str, list[tuple]]] = [
          "Right: he presses a lot (Impect). Top: he covers a lot of high-intensity distance out of possession "
          "(SkillCorner, covered leagues only).", "pressing", "sc_v_otip_hi30"),
     ]),
-    ("Sécurité balle", "Ball security", [
+    ("Perte de balle", "Ball losses", [
         ("Volume et pertes", "Volume and losses",
          "À droite : il touche beaucoup le ballon. En haut : il le perd peu (axe inversé).",
          "Right: he touches the ball a lot. Top: he rarely loses it (reversed axis).", "touches", "pertes_100"),
@@ -914,10 +914,10 @@ THEMES: list[tuple[str, str, list[tuple]]] = [
 ]
 
 GROUPES = ["Passe", "Progression", "Création", "Réception", "Conduite", "Tir", "Interventions", "Pressing",
-           "Sécurité balle", "Sous pression", "Scores", "Piliers du Score", "Pivot aérien (9)",
+           "Perte de balle", "Sous pression", "Scores", "Piliers du Score", "Pivot aérien (9)",
            "Coups de pied arrêtés", "Physique (SkillCorner)", "Similarité", "Repères"]
 GROUPES_EN = dict(zip(GROUPES, ["Passing", "Progression", "Chance creation", "Receiving", "Carrying", "Shooting",
-                                "Defending", "Pressing", "Ball security", "Under pressure", "Scores",
+                                "Defending", "Pressing", "Ball losses", "Under pressure", "Scores",
                                 "Score pillars", "Aerial target (9)", "Set pieces", "Physical (SkillCorner)",
                                 "Similarity", "Reference"]))
 

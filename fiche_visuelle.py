@@ -24,14 +24,14 @@ import streamlit as st
 # Meme ordre partout (sens horaire depuis le haut), pour comparer deux fiches d'un coup d'oeil.
 # 20/12/2026 (Alex) : aérien défensif en tête de la défense, donc à côté d'aérien offensif (dernier du tour).
 _CHAMP = [("Défense", ["aerien_defensif", "interventions", "positionnement", "pressing"]),
-          ("Construction", ["progression_passe", "progression_dribble", "securite_balle"]),
+          ("Progression", ["progression_passe", "progression_dribble", "securite_balle"]),
           ("Réception", ["reception_btl", "reception_large", "reception_profondeur", "reception_box"]),
           ("Dernier tiers", ["creation", "centre", "finition", "aerien_offensif"])]
 THEMES = {
     "GK": [("Arrêts", ["arrets"]), ("Sorties", ["jeu_aerien", "sorties_profondeur"]),
            ("Relance", ["construction", "relance_longue", "securite_balle"])],
     "CB": [("Défense", ["aerien_defensif", "recuperation", "positionnement", "pressing"]),
-           ("Construction", ["progression_passe", "progression_dribble", "securite_balle"]),
+           ("Progression", ["progression_passe", "progression_dribble", "securite_balle"]),
            ("Surface adverse", ["dernier_tiers", "aerien_offensif"])],
     # Physique SkillCorner : memes parts que l'artefact adversaire (CAM_SKC)
     "SKC": [("Course", ["volume", "hsr", "spr"]), ("Explosivité", ["vitesse", "explosivite", "cod"]),
@@ -39,7 +39,7 @@ THEMES = {
 }
 COURTS = {"interventions": "Interventions", "recuperation": "Récupération", "positionnement": "Position. déf.",
           "pressing": "Pressing", "aerien_defensif": "Aérien déf.", "aerien_offensif": "Aérien off.",
-          "progression_passe": "Passe", "progression_dribble": "Dribble", "securite_balle": "Sécurité balle",
+          "progression_passe": "Passe", "progression_dribble": "Dribble", "securite_balle": "Perte de balle",
           "reception_btl": "Entre lignes", "reception_large": "Prof. / large",
           "reception_profondeur": "Profondeur", "reception_box": "Surface", "creation": "Création",
           "centre": "Centre", "finition": "Finition", "dernier_tiers": "Danger surface", "arrets": "Arrêts",
@@ -54,7 +54,7 @@ COURTS = {"interventions": "Interventions", "recuperation": "Récupération", "p
 NOMS = {"interventions": "Interventions défensives", "recuperation": "Récupération", "positionnement": "Positionnement défensif",
         "pressing": "Pressing", "aerien_defensif": "Jeu aérien défensif", "aerien_offensif": "Jeu aérien offensif",
         "progression_passe": "Progression par la passe", "progression_dribble": "Progression balle au pied",
-        "securite_balle": "Sécurité de balle", "reception_btl": "Réception entre les lignes",
+        "securite_balle": "Perte de balle", "reception_btl": "Réception entre les lignes",
         "reception_large": "Réception sur l'aile et en profondeur", "reception_profondeur": "Réception en profondeur",
         "reception_box": "Présence dans la surface", "creation": "Création d'occasions", "centre": "Centres", "finition": "Finition",
         "dernier_tiers": "Danger dans la surface adverse", "arrets": "Arrêts", "jeu_aerien": "Sorties aériennes",
@@ -76,7 +76,7 @@ EXPLICATIONS = {
     "aerien_offensif": "Son jeu de tête pour attaquer.",
     "progression_passe": "Sa capacité à faire avancer le ballon et à éliminer des adversaires par la passe.",
     "progression_dribble": "Sa capacité à faire avancer le ballon et à éliminer des adversaires balle au pied.",
-    "securite_balle": "Garde-t-il le ballon ? Compte les pertes et le danger qu'elles créent.",
+    "securite_balle": "Les ballons qu'il perd et le danger que ces pertes créent, par ballon touché. Note haute = il en perd peu de dangereux.",
     "reception_btl": "Se rend-il disponible entre les lignes adverses, et tient-il le ballon ?",
     "reception_large": "Se rend-il disponible sur l'aile et dans le dos de la défense ?",
     "reception_profondeur": "Se rend-il disponible dans le dos de la défense ?",
