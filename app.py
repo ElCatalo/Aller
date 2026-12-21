@@ -992,30 +992,53 @@ def poids_courants() -> tuple[float, float]:
 # la securite balle ou la reception dans la surface le sont dans les gros clubs. Positionnement, arrets et centre
 # ne suivent pas le joueur d'un club a l'autre : pas de coefficient, percentile inchange.
 #
-# Calcul : valeur = percentile + k x coef x rating effectif, puis RE-PERCENTILE dans (archetype, pilier) par
+# 21/12/2026 (Alex) : deux coefficients par pilier (Etude_Piliers_Niveau/11) : niveau du championnat L et rang
+# du club dans son championnat R = rating du club - L. cL jamais negatif ; malus de rang (cR < 0) reduit x0,25.
+# Calcul : valeur = percentile + min(k,1) x (cL x L + cR x R) + taxe(k) x rating effectif, puis RE-PERCENTILE dans (archetype, pilier) par
 # correspondance de quantiles : le rang de la valeur parmi toutes les valeurs du pool est ramene au percentile
 # stocke de meme rang. La distribution des percentiles est donc inchangee (toujours 0-100, autant de 90 qu'avant),
 # seul l'ordre bouge ; le point d'ancrage (haut, JPL ou Charleroi) n'a aucun effet. k = poids du niveau du club de
 # la barre laterale : 0 % = piliers bruts, 100 % = coefficients mesures.
 # Affichage seulement : le Score n'est pas recalcule a partir de ces piliers (le niveau compterait deux fois).
 # Les metriques d'un pilier restent brutes (detail_pilier), le physique n'est pas ajuste.
-# --- COEFS_PILIERS_NIVEAU : genere par Etude_Piliers_Niveau/04_exporter_coefficients.py, ne pas editer a la main ---
+# --- COEFS_PILIERS_NIVEAU : genere par Etude_Piliers_Niveau/12_appliquer_app.py, ne pas editer a la main ---
+# (cL, cR) : points de percentile par point de rating du championnat (L) et par point d'ecart du club a
+# la moyenne de son championnat (R). cL >= 0 ; cR < 0 deja reduit x0,25 (regles d'Alex, 21/12).
 COEFS_PILIERS_NIVEAU = {
-    'CB': {'aerien_defensif': 34.0, 'aerien_offensif': 21.0, 'dernier_tiers': 1.5, 'pressing': -36.6, 'progression_dribble': 6.1, 'progression_passe': 11.5, 'recuperation': 32.4, 'securite_balle': -18.4},
-    'EIGHT': {'aerien_defensif': 10.5, 'aerien_offensif': 14.7, 'creation': 8.6, 'finition': -5.5, 'interventions': 40.2, 'pressing': 10.0, 'progression_dribble': 21.5, 'progression_passe': 34.0, 'reception_box': -21.2, 'reception_btl': 33.0, 'securite_balle': -5.3},
-    'FB': {'aerien_defensif': 10.6, 'aerien_offensif': 15.1, 'creation': 1.3, 'finition': -11.7, 'interventions': 21.0, 'pressing': -4.0, 'progression_dribble': 7.3, 'progression_passe': 31.0, 'reception_box': -4.3, 'reception_large': -5.5, 'securite_balle': -5.8},
-    'GK': {'construction': 19.6, 'jeu_aerien': 17.7, 'relance_longue': 53.4, 'securite_balle': -54.9, 'sorties_profondeur': -4.9},
-    'NINE': {'aerien_defensif': 28.5, 'aerien_offensif': 23.1, 'creation': -3.4, 'finition': -21.7, 'interventions': -7.3, 'pressing': -26.8, 'progression_dribble': 8.7, 'progression_passe': 56.4, 'reception_box': -60.0, 'reception_btl': 60.0, 'reception_profondeur': -53.8},
-    'SIX': {'aerien_defensif': 10.5, 'aerien_offensif': 14.7, 'creation': 8.6, 'finition': -5.5, 'interventions': 40.2, 'pressing': 9.7, 'progression_dribble': 21.5, 'progression_passe': 34.0, 'reception_box': -22.4, 'reception_btl': 33.0, 'securite_balle': -5.3},
-    'TEN': {'aerien_defensif': 13.6, 'aerien_offensif': 3.1, 'creation': 27.4, 'finition': -26.5, 'interventions': -18.7, 'pressing': -11.0, 'progression_dribble': 23.9, 'progression_passe': 56.9, 'reception_box': -24.1, 'reception_btl': 42.8, 'reception_profondeur': -41.6, 'securite_balle': 3.6},
-    'WG': {'aerien_defensif': -12.0, 'aerien_offensif': -4.6, 'creation': 4.0, 'finition': 8.6, 'interventions': 8.6, 'pressing': -8.9, 'progression_dribble': 32.7, 'progression_passe': 37.8, 'reception_box': -27.4, 'reception_btl': 60.0, 'reception_profondeur': 31.8, 'securite_balle': 15.0},
+    'CB': {'aerien_defensif': (44.8, 0.0), 'aerien_offensif': (32.5, 0.0), 'dernier_tiers': (31.3, -5.4), 'pressing': (0.0, 42.7), 'progression_dribble': (12.1, 13.3), 'progression_passe': (45.0, 0.0), 'recuperation': (0.0, 44.2), 'securite_balle': (15.7, -8.9)},
+    'EIGHT': {'aerien_defensif': (13.7, 0.0), 'aerien_offensif': (11.9, 0.0), 'creation': (52.1, 0.0), 'finition': (21.3, 0.0), 'interventions': (23.4, 50.7), 'pressing': (0.0, 38.4), 'progression_dribble': (40.0, 23.3), 'progression_passe': (60.0, 0.0), 'reception_box': (0.0, -6.1), 'reception_btl': (0.0, 29.7), 'securite_balle': (32.5, -8.9)},
+    'FB': {'aerien_defensif': (8.5, 9.7), 'aerien_offensif': (8.3, 13.6), 'creation': (48.9, 0.0), 'interventions': (19.0, 30.7), 'pressing': (0.0, 49.6), 'progression_dribble': (21.9, 17.3), 'progression_passe': (60.0, 10.2), 'reception_large': (0.0, 37.4)},
+    'GK': {'construction': (20.4, 60.0), 'jeu_aerien': (0.0, 32.6), 'relance_longue': (60.0, 0.0), 'sorties_profondeur': (0.0, 34.0)},
+    'NINE': {'aerien_defensif': (19.3, 24.1), 'aerien_offensif': (9.7, 24.1), 'creation': (56.3, 0.0), 'finition': (32.4, -8.3), 'pressing': (0.0, 17.4), 'progression_dribble': (38.3, 0.0), 'progression_passe': (60.0, 23.0), 'reception_box': (0.0, -8.4), 'reception_btl': (35.4, 41.9)},
+    'SIX': {'aerien_defensif': (13.7, 0.0), 'aerien_offensif': (11.9, 0.0), 'creation': (52.1, 0.0), 'finition': (21.3, 0.0), 'interventions': (21.6, 46.9), 'pressing': (0.0, 41.8), 'progression_dribble': (40.0, 23.3), 'progression_passe': (60.0, 0.0), 'reception_box': (0.0, -6.2), 'reception_btl': (0.0, 29.7), 'securite_balle': (32.5, -8.9)},
+    'TEN': {'creation': (60.0, 17.2), 'pressing': (0.0, 23.5), 'progression_dribble': (39.8, 21.0), 'progression_passe': (60.0, 0.0), 'reception_box': (0.0, -7.5), 'reception_btl': (28.4, 21.8), 'reception_profondeur': (0.0, -7.9), 'securite_balle': (47.1, 0.0)},
+    'WG': {'creation': (56.0, 0.0), 'finition': (51.8, 30.2), 'pressing': (0.0, 20.5), 'progression_dribble': (41.4, 60.0), 'progression_passe': (46.3, 27.7), 'reception_box': (36.2, 0.0), 'reception_btl': (60.0, 57.3), 'reception_profondeur': (50.9, 48.9), 'securite_balle': (48.8, 0.0)},
 }
 # --- fin COEFS_PILIERS_NIVEAU ---
 _GRILLE_Q = np.linspace(0.0, 1.0, 501)
 
 
-def _coef_pilier(archetype, pilier) -> float:
-    return float(COEFS_PILIERS_NIVEAU.get(str(archetype), {}).get(str(pilier), 0.0))
+def _coef_pilier(archetype, pilier) -> tuple:
+    """(cL, cR) du pilier ; (0, 0) = pilier jamais ajuste (positionnement, arrets, centre...)."""
+    v = COEFS_PILIERS_NIVEAU.get(str(archetype), {}).get(str(pilier), (0.0, 0.0))
+    return (float(v[0]), float(v[1]))
+
+
+def _a_coef(coef) -> bool:
+    return bool(coef[0] or coef[1])
+
+
+# Niveau du championnat L et rang du club R d'une ligne (alias {a}) ; sans rating detaille : tout dans L, R = 0.
+_SQL_L = ("CASE WHEN {a}.club_rating > 0 AND {a}.competition_avg_rating > 0 THEN {a}.competition_avg_rating "
+          "ELSE {a}.club_rating_transformed END")
+_SQL_R = ("CASE WHEN {a}.club_rating > 0 AND {a}.competition_avg_rating > 0 "
+          "THEN {a}.club_rating - {a}.competition_avg_rating ELSE 0 END")
+
+
+def _sql_decalage(kn: float, a: str, cl, cr) -> str:
+    """Decalage SQL d'un pilier : min(k,1) x (cL x L + cR x R) + taxe(k) x rating effectif (alias a)."""
+    return (f"({min(kn, 1.0)!r} * ({cl} * ({_SQL_L.format(a=a)}) + {cr} * ({_SQL_R.format(a=a)})) + "
+            f"{taxe_niveau_piliers(kn)!r} * {a}.club_rating_transformed)")
 
 
 def _base_courante() -> str:
@@ -1024,17 +1047,18 @@ def _base_courante() -> str:
 
 def sql_quantiles_piliers(kn: float) -> str | None:
     """Requete des quantiles de piliers. Lue aussi par decoupe_base.py, qui l'execute a la publication : ne s'appuyer
-    que sur COEFS_PILIERS_NIVEAU, TAXE_NIVEAU_PILIERS, taxe_niveau_piliers et _GRILLE_Q."""
-    valeurs = ", ".join(f"('{a}', '{p}', {c!r})" for a, d in COEFS_PILIERS_NIVEAU.items() for p, c in d.items() if c)
+    que sur COEFS_PILIERS_NIVEAU, TAXE_NIVEAU_PILIERS, taxe_niveau_piliers, _SQL_L, _SQL_R, _sql_decalage et _GRILLE_Q."""
+    valeurs = ", ".join(f"('{a}', '{p}', {float(c[0])!r}, {float(c[1])!r})" for a, d in COEFS_PILIERS_NIVEAU.items()
+                        for p, c in d.items() if c[0] or c[1])
     if not valeurs:
         return None
     grille = "[" + ", ".join(f"{x:.4f}" for x in _GRILLE_Q) + "]"
     return f"""SELECT f.archetype, f.pilier,
-            quantile_cont(f.percentile + ({min(kn, 1.0)!r} * cf.coef + {taxe_niveau_piliers(kn)!r}) * s.club_rating_transformed, {grille}) AS qv,
+            quantile_cont(f.percentile + {_sql_decalage(kn, 's', 'cf.cl', 'cf.cr')}, {grille}) AS qv,
             quantile_cont(f.percentile, {grille}) AS qp
         FROM fait_pilier f
         JOIN fait_joueur_saison s USING (playerId, squadId, iterationId, position, archetype)
-        JOIN (VALUES {valeurs}) AS cf(archetype, pilier, coef) USING (archetype, pilier)
+        JOIN (VALUES {valeurs}) AS cf(archetype, pilier, cl, cr) USING (archetype, pilier)
         WHERE f.percentile IS NOT NULL AND s.club_rating_transformed IS NOT NULL
         GROUP BY ALL"""
 
@@ -1063,17 +1087,19 @@ def _quantiles_piliers(kn: float, base: str) -> dict:
 
 @st.cache_data(show_spinner=False)
 def _eff_de(cles: tuple, base: str) -> dict:
-    """Rating effectif (club_rating_transformed) de chaque cle (playerId, squadId, iterationId, position, archetype)."""
+    """(rating effectif, niveau du championnat L, rang R) de chaque cle (playerId, squadId, iterationId, position,
+    archetype)."""
     if not cles:
         return {}
     ou = " OR ".join(["(playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?)"] * len(cles))
     try:
-        df = _requete(f"""SELECT playerId, squadId, iterationId, position, archetype, club_rating_transformed AS eff
-            FROM fait_joueur_saison WHERE {ou}""", tuple(v for c in cles for v in c), base)
+        df = _requete(f"""SELECT playerId, squadId, iterationId, position, archetype, s.club_rating_transformed AS eff,
+                {_SQL_L.format(a='s')} AS L, {_SQL_R.format(a='s')} AS R
+            FROM fait_joueur_saison s WHERE {ou}""", tuple(v for c in cles for v in c), base)
     except Exception:
         return {}
-    return {(int(r.playerId), int(r.squadId), int(r.iterationId), str(r.position), str(r.archetype)): float(r.eff)
-            for r in df.itertuples() if pd.notna(r.eff)}
+    return {(int(r.playerId), int(r.squadId), int(r.iterationId), str(r.position), str(r.archetype)):
+            (float(r.eff), float(r.L), float(r.R)) for r in df.itertuples() if pd.notna(r.eff) and pd.notna(r.L)}
 
 
 def _cle_norm(c) -> tuple:
@@ -1087,8 +1113,7 @@ def _cle_norm(c) -> tuple:
 # a Score egal ne depende plus du niveau (methode exacte de l'app). Commune a tous les piliers, elle descend la fiche
 # entiere sans changer l'ordre des forces du joueur (profil conserve a 0,99 ; fidelite au brut 0,977 a 100 %).
 # Entre deux points : interpolation lineaire. A relancer (06h) si COEFS_PILIERS_NIVEAU change.
-TAXE_NIVEAU_PILIERS = {0.0: 0.0, 0.5: 4.8, 0.6: 7.0, 0.8: 11.8, 1.0: 16.8, 1.1: 20.0, 1.2: 23.2, 1.3: 26.5,
-                       1.5: 33.1, 1.75: 41.2, 2.0: 49.4}
+TAXE_NIVEAU_PILIERS = {0.0: 0.0, 0.5: 0.0, 0.6: 0.0, 0.8: 2.5, 1.0: 5.3, 1.1: 8.8, 1.2: 12.6, 1.3: 16.3, 1.5: 23.4, 1.75: 32.8, 2.0: 42.1}
 
 
 def taxe_niveau_piliers(kn: float) -> float:
@@ -1096,10 +1121,12 @@ def taxe_niveau_piliers(kn: float) -> float:
     return float(np.interp(kn, xs, [TAXE_NIVEAU_PILIERS[x] for x in xs]))
 
 
-def coef_niveau_effectif(coef: float, kn: float) -> float:
-    """Points de percentile par point de rating pour un pilier ajuste : min(k, 1) x coef mesure + taxe(k).
-    0 si le pilier n'a pas de coefficient (positionnement, arrets, centre : jamais ajustes)."""
-    return min(kn, 1.0) * coef + taxe_niveau_piliers(kn) if coef else 0.0
+def decalage_niveau(coef, kn: float, eff, L, R):
+    """Points de percentile ajoutes avant re-percentile : min(k,1) x (cL x L + cR x R) + taxe(k) x eff.
+    0 si le pilier n'a pas de coefficient (positionnement, arrets, centre : jamais ajustes). Scalaires ou series."""
+    if not _a_coef(coef):
+        return 0.0
+    return min(kn, 1.0) * (coef[0] * L + coef[1] * R) + taxe_niveau_piliers(kn) * eff
 
 
 def k_piliers() -> float:
@@ -1123,11 +1150,11 @@ def ajuster_piliers(df: pd.DataFrame, cles) -> pd.DataFrame:
     ajuste = []
     for c, pil, x in zip(lignes, out["pilier"], out["percentile"]):
         coef, e, qq = _coef_pilier(c[4], pil), eff.get(c), q.get((c[4], pil))
-        if not coef or e is None or qq is None or pd.isna(x):
+        if not _a_coef(coef) or e is None or qq is None or pd.isna(x):
             ajuste.append(x)
             continue
         qv, qp = qq
-        rang = np.interp(float(x) + coef_niveau_effectif(coef, kn) * e, qv, _GRILLE_Q)
+        rang = np.interp(float(x) + decalage_niveau(coef, kn, *e), qv, _GRILLE_Q)
         ajuste.append(round(float(np.interp(rang, _GRILLE_Q, qp)), 1))
     out["percentile"] = ajuste
     return out
@@ -1136,13 +1163,13 @@ def ajuster_piliers(df: pd.DataFrame, cles) -> pd.DataFrame:
 def condition_pilier_ajuste(arch, pilier: str, seuil: float) -> tuple[str, float]:
     """Condition SQL (alias rq, joueur v_joueurs) « percentile ajuste du pilier >= seuil » et sa valeur."""
     kn, coef = k_piliers(), _coef_pilier(arch, pilier)
-    qq = _quantiles_piliers(float(kn), _base_courante()).get((str(arch), pilier)) if kn and coef else None
+    qq = _quantiles_piliers(float(kn), _base_courante()).get((str(arch), pilier)) if kn and _a_coef(coef) else None
     if qq is None:
         return "rq.percentile >= ?", seuil
     qv, qp = qq
     # percentile ajuste >= seuil  <=>  rang >= rang du seuil  <=>  valeur decalee >= quantile de meme rang
     borne = float(np.interp(np.interp(float(seuil), qp, _GRILLE_Q), _GRILLE_Q, qv))
-    return f"rq.percentile + {coef_niveau_effectif(coef, kn)!r} * v_joueurs.club_rating_transformed >= ?", borne
+    return f"rq.percentile + {_sql_decalage(kn, 'v_joueurs', coef[0], coef[1])} >= ?", borne
 
 
 @st.cache_data(show_spinner=False)
@@ -8456,7 +8483,7 @@ def _piliers_graphiques(d: pd.DataFrame) -> pd.DataFrame:
     ids = sorted({int(i) for i in d["iterationId"].dropna()})
     try:
         p = _requete(f"""SELECT f.playerId, f.squadId, f.iterationId, f.position, f.pilier, f.percentile,
-                s.club_rating_transformed AS eff
+                s.club_rating_transformed AS eff, {_SQL_L.format(a='s')} AS L, {_SQL_R.format(a='s')} AS R
             FROM fait_pilier f JOIN fait_joueur_saison s USING (playerId, squadId, iterationId, position, archetype)
             WHERE f.archetype = ? AND f.iterationId IN ({','.join(map(str, ids))})""",
                      (archetype,), _base_courante())
@@ -8466,9 +8493,9 @@ def _piliers_graphiques(d: pd.DataFrame) -> pd.DataFrame:
     q = _quantiles_piliers(float(kn), _base_courante()) if kn and COEFS_PILIERS_NIVEAU else {}
     for pil, g in p.groupby("pilier"):
         coef, qq = _coef_pilier(archetype, pil), q.get((str(archetype), pil))
-        if not coef or qq is None:
+        if not _a_coef(coef) or qq is None:
             continue
-        rang = np.interp(g["percentile"] + coef_niveau_effectif(coef, kn) * g["eff"], qq[0], _GRILLE_Q)
+        rang = np.interp(g["percentile"] + decalage_niveau(coef, kn, g["eff"], g["L"], g["R"]), qq[0], _GRILLE_Q)
         adj = np.round(np.interp(rang, _GRILLE_Q, qq[1]), 1)
         p.loc[g.index, "percentile"] = np.where(g["percentile"].notna() & g["eff"].notna(), adj, g["percentile"])
     cles = ["playerId", "squadId", "iterationId", "position"]
