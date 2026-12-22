@@ -624,6 +624,12 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 .tri-style-m{color:var(--encre-3);font-size:.78rem;}
 .tri-style-tag{display:inline-block;border:1px solid var(--encre,#111);border-radius:10px;padding:0 .45rem;margin:.1rem .25rem .1rem 0;font-size:.76rem;line-height:1.45;}
 .tri-style-lig{font-size:.8rem;line-height:1.35;}
+.tri-style-tagl{border-color:var(--encre-3);color:var(--encre-2,#333);}
+.tri-style-det{margin-top:.25rem;font-size:.76rem;line-height:1.35;}
+.tri-style-det summary{cursor:pointer;color:var(--encre-3);font-family:var(--mono);font-size:.66rem;letter-spacing:.06em;}
+.tri-style-det ul{margin:.25rem 0 0;padding-left:1rem;}
+.tri-style-det li{margin-bottom:.25rem;}
+.tri-style-det i{color:var(--encre-3);}
 .tri-prog-lab{font-family:var(--mono);font-size:.74rem;letter-spacing:.11em;text-transform:uppercase;color:var(--encre-3);font-weight:600;margin-top:.15rem;}
 [class*="st-key-tri_infos_"] p{font-size:.88rem;margin-bottom:.1rem;line-height:1.35;}
 [class*="st-key-tri_infos_"] [data-testid="stVerticalBlock"]{gap:.1rem;}
@@ -7574,9 +7580,16 @@ def _case_style(j) -> str:
                         (f" ({eq.entraineur})" if isinstance(eq.entraineur, str) else ""))
     if lg is not None:
         lect = json.loads(lg.lectures)
-        txt = " · ".join(esc(tr(d["etiquette"])) for d in lect) or esc(tr("Championnat proche de la moyenne"))
+        # 23/12/2026 (Alex) : chaque lecture du championnat expliquee (survol de l'etiquette + depliant visible)
+        txt = "".join(f'<span class="tri-style-tag tri-style-tagl" title="{esc(tr(d["lecture"]))}">'
+                      f'{esc(tr(d["etiquette"]))}</span>' for d in lect) or \
+            f'<span class="tri-style-m">{esc(tr("Championnat proche de la moyenne"))}</span>'
+        det = "".join(f'<li><b>{esc(tr(d["etiquette"]))}</b> : {esc(tr(d["lecture"]))}.'
+                      f'<br><i>{tr("Scouting")} : {esc(tr(d["scouting"]))}.</i></li>' for d in lect)
         h.append(f'<div class="tri-niv-lab tri-style-lab2">{tr("Contexte championnat")}</div>'
-                 f'<div class="tri-style-lig">{txt}</div>')
+                 f'<div class="tri-style-lig">{txt}</div>'
+                 + (f'<details class="tri-style-det"><summary>{tr("Que signifient ces lectures ?")}</summary>'
+                    f'<ul>{det}</ul></details>' if det else ""))
         aide += [f'{tr(d["etiquette"])} : {tr(d["lecture"])}. {tr("Scouting")} : {tr(d["scouting"])}.' for d in lect]
     aide.append(tr("Équipe comparée à sa ligue, ajustée à la force des adversaires ; championnat comparé à tous les "
                    "championnats couverts."))
