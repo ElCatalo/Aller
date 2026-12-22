@@ -7731,6 +7731,30 @@ def _styles() -> tuple[dict, dict]:
             {(int(r.iterationId), int(r.squadId)): r for r in E.itertuples()})
 
 
+# 23/12/2026 (Alex) : definition de chaque etiquette de style d'equipe, au survol de l'etiquette
+DEF_STYLE_EQUIPE = {
+    "Domination : possession + pressing haut": "garde le ballon et le reprend haut, juste après la perte",
+    "Possession, repli à la perte": "garde le ballon mais se replie plutôt que de presser à la perte",
+    "Possession": "plus de ballon et de passes que la moyenne de sa ligue",
+    "Pressing haut et transitions": "laisse le ballon, presse haut et attaque vite après la récupération",
+    "Bloc bas, laisse le ballon": "laisse le ballon et attend bas, presse peu",
+    "Laisse le ballon": "moins de ballon que la moyenne de sa ligue",
+    "Pressing haut": "presse la relance adverse plus haut et plus souvent que sa ligue",
+    "Bloc médian-bas": "presse peu la relance, défend plutôt en bloc",
+    "Jeu direct, duels et seconds ballons": "ballons longs, beaucoup de duels aériens et de seconds ballons",
+    "Jeu direct": "plus de ballons longs, gardien qui relance long",
+    "Construction courte": "relance courte depuis le gardien et la défense, peu de ballons longs",
+    "Vertical": "joue vers l'avant plus que ne le laisserait attendre sa possession",
+    "Circulation patiente": "plus de passes en retrait et latérales que ne le laisserait attendre sa possession",
+    "Transitions rapides": "une grosse part de sa progression et de ses occasions juste après la récupération",
+    "Côtés et centres": "progresse par les couloirs, beaucoup de centres",
+    "Jeu intérieur": "progresse par l'axe et les demi-espaces",
+    "Porteurs / 1c1": "progresse beaucoup par le dribble",
+    "Contre-pressing": "presse fort et vite juste après la perte",
+    "Jeu aérien": "beaucoup de duels aériens et de seconds ballons"
+}
+
+
 def _case_style(j) -> str:
     """22/12/2026 (Alex) : systeme le plus utilise + style de l'equipe (vs sa ligue, ajuste adversaire)
     + contexte du championnat (vs tous les championnats), en quelques mots. Detail au survol."""
@@ -7753,7 +7777,8 @@ def _case_style(j) -> str:
             if isinstance(eq.systeme_recent, str):
                 sys_ += f' <span class="tri-style-m">· {tr("récemment")} {esc(eq.systeme_recent)}</span>'
         tags = [t for t in str(eq.style or "").split(" · ") if t]
-        chips = "".join(f'<span class="tri-style-tag">{esc(tr(t))}</span>' for t in tags) or \
+        chips = "".join(f'<span class="tri-style-tag" title="{esc(tr(DEF_STYLE_EQUIPE.get(t, t)))}">{esc(tr(t))}</span>'
+                        for t in tags) or \
             f'<span class="tri-style-m">{tr("Style proche de la moyenne de la ligue")}</span>'
         h.append(f'<div class="tri-niv-lab">{tr("Système · style")}</div><div class="tri-style-sys">{sys_}</div>'
                  f'<div>{chips}</div>')
@@ -7772,7 +7797,6 @@ def _case_style(j) -> str:
                  f'<div class="tri-style-lig">{txt}</div>'
                  + (f'<details class="tri-style-det"><summary>{tr("Que signifient ces lectures ?")}</summary>'
                     f'<ul>{det}</ul></details>' if det else ""))
-        aide += [f'{tr(d["etiquette"])} : {tr(d["lecture"])}. {tr("Scouting")} : {tr(d["scouting"])}.' for d in lect]
     aide.append(tr("Équipe comparée à sa ligue, ajustée à la force des adversaires ; championnat comparé à tous les "
                    "championnats couverts."))
     return f'<div class="tri-style" title="{esc(chr(10).join(aide))}">{"".join(h)}</div>'

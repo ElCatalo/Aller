@@ -2012,7 +2012,25 @@
 "milieux jugés dans l'intensité plus que dans la construction": "midfielders judged on intensity more than build-up",
 "Que signifient ces lectures ?": "What do these readings mean?",
 "Temps effectif élevé": "High effective playing time",
-"ballon longtemps en jeu : peu d'arrêts et peu de fautes": "ball in play for long periods: few stoppages and few fouls"
+"ballon longtemps en jeu : peu d'arrêts et peu de fautes": "ball in play for long periods: few stoppages and few fouls",
+"garde le ballon et le reprend haut, juste après la perte": "keeps the ball and wins it back high, right after losing it",
+"garde le ballon mais se replie plutôt que de presser à la perte": "keeps the ball but drops back rather than pressing after losing it",
+"plus de ballon et de passes que la moyenne de sa ligue": "more of the ball and more passes than its league average",
+"laisse le ballon, presse haut et attaque vite après la récupération": "concedes the ball, presses high and attacks quickly after winning it",
+"laisse le ballon et attend bas, presse peu": "concedes the ball and waits deep, presses little",
+"moins de ballon que la moyenne de sa ligue": "less of the ball than its league average",
+"presse la relance adverse plus haut et plus souvent que sa ligue": "presses the opponent's build-up higher and more often than its league",
+"presse peu la relance, défend plutôt en bloc": "presses the build-up little, defends in a block",
+"ballons longs, beaucoup de duels aériens et de seconds ballons": "long balls, many aerial duels and second balls",
+"plus de ballons longs, gardien qui relance long": "more long balls, goalkeeper kicks long",
+"relance courte depuis le gardien et la défense, peu de ballons longs": "short build-up from the goalkeeper and defence, few long balls",
+"joue vers l'avant plus que ne le laisserait attendre sa possession": "plays forward more than its possession would suggest",
+"plus de passes en retrait et latérales que ne le laisserait attendre sa possession": "more backward and sideways passes than its possession would suggest",
+"une grosse part de sa progression et de ses occasions juste après la récupération": "a large share of its progression and chances right after winning the ball",
+"progresse par les couloirs, beaucoup de centres": "progresses down the flanks, many crosses",
+"progresse par l'axe et les demi-espaces": "progresses through the centre and half-spaces",
+"progresse beaucoup par le dribble": "progresses a lot by dribbling",
+"presse fort et vite juste après la perte": "presses hard and fast right after losing the ball"
 },
 "f": [
 [
