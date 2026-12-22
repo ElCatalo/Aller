@@ -6070,8 +6070,25 @@ def carte_joueur(j, extra=None) -> None:
         _mets.append(("Percentile du poste", n_(j.percentile, "{:.0f}"),
                       _rang if SC == "score_sans_age" else None,
                       "Percentile du joueur à ce poste, toutes ligues."))
+    # 22/12/2026 (Alex) : titularisations / entrees en jeu dans la case Minutes
+    # (feuilles de match : T = titulaire, E = entre en jeu ; club et saison de la fiche)
+    _delta_min, _aide_min = f"{n_(j.matchs, '{:.0f}')} matchs", None
+    try:
+        if FEUILLES_F.exists() and CALENDRIER_F.exists():
+            _ft = requete("""SELECT f.statut, COUNT(*) AS n FROM read_parquet(?) f
+                JOIN read_parquet(?) c ON c.matchId = f.matchId
+                WHERE f.playerId = ? AND f.squadId = ? AND c.iterationId = ? AND f.statut IN ('T', 'E')
+                GROUP BY f.statut""", (str(FEUILLES_F), str(CALENDRIER_F), int(j.playerId), int(j.squadId),
+                                       int(j.iterationId)))
+            _nt = dict(zip(_ft["statut"].astype(str), _ft["n"].astype(int)))
+            if _nt:
+                _delta_min += f" · {_nt.get('T', 0)} tit. · {_nt.get('E', 0)} entré"
+                _aide_min = (f"Titulaire {_nt.get('T', 0)} fois, entré en jeu {_nt.get('E', 0)} fois "
+                             "(feuilles de match du club cette saison, tous postes).")
+    except Exception:
+        pass
     _mets += [("Âge", n_(j.age), None, None),
-              ("Minutes", n_(j.minutes, "{:.0f}"), f"{n_(j.matchs, '{:.0f}')} matchs", None)]
+              ("Minutes", n_(j.minutes, "{:.0f}"), _delta_min, _aide_min)]
     # 15/12/2026 (Alex) : gardien = buts encaisses et clean sheets, pas buts / passes dec.
     if j.get("archetype") == "GK" and "clean_sheets" in j.index:
         _mets += [

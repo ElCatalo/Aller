@@ -1,6 +1,14 @@
 {
 "p": [
 [
+"(\\d+) matchs · (\\d+) tit\\. · (\\d+) entré",
+"{1} matches · {2} starts · {3} sub"
+],
+[
+"Titulaire (\\d+) fois, entré en jeu (\\d+) fois \\(feuilles de match du club cette saison, tous postes\\)\\.",
+"Started {1} times, came on {2} times (club match sheets this season, all positions)."
+],
+[
 "(\\*\\*[^*]+\\*\\* contre le [^,(]+?(?: \\([^)]*\\))?), (.+)",
 "{1}, {2}"
 ],
