@@ -3587,6 +3587,20 @@ def _texte_autre_contexte(tous: pd.DataFrame, d, saison_fiche: str) -> str:
 REPERES_F = _DATA / "reperes_distribution.parquet"
 MATCHS_F = [f for f in (_DATA / "matchs_joueurs_passe.parquet", _DATA / "matchs_joueurs_cours.parquet") if f.exists()]
 CALENDRIER_F, FEUILLES_F = _DATA / "matchs_calendrier.parquet", _DATA / "matchs_feuille.parquet"
+
+
+@st.cache_data(ttl=12 * 3600, show_spinner=False)
+def titularisations(pid: int, sq: int, it: int) -> dict:
+    """22/12/2026 : {'T': titularisations, 'E': entrees en jeu} du joueur pour ce club et cette saison.
+    DuckDB direct (pas requete() : sa reecriture SQL ne vise que la base)."""
+    if not (FEUILLES_F.exists() and CALENDRIER_F.exists()):
+        return {}
+    import duckdb
+    d = duckdb.execute("""SELECT f.statut::VARCHAR AS statut, COUNT(*) AS n FROM read_parquet(?) f
+        JOIN read_parquet(?) c ON c.matchId = f.matchId
+        WHERE f.playerId = ? AND f.squadId = ? AND c.iterationId = ? AND f.statut::VARCHAR IN ('T', 'E')
+        GROUP BY 1""", [str(FEUILLES_F), str(CALENDRIER_F), pid, sq, it]).df()
+    return dict(zip(d["statut"], d["n"].astype(int)))
 JEU_SAISONS = {"25/26": "passe", "2025": "passe", "26/27": "cours", "2026": "cours"}   # SETS de Pivot_Aerien_Nine
 POSTES_COURTS = {"GOALKEEPER": "Gardien", "CENTRAL_DEFENDER": "Défenseur central", "LEFT_WINGBACK_DEFENDER": "Latéral gauche",
                  "RIGHT_WINGBACK_DEFENDER": "Latéral droit", "DEFENSE_MIDFIELD": "Milieu défensif",
@@ -6074,14 +6088,8 @@ def carte_joueur(j, extra=None) -> None:
     # (feuilles de match : T = titulaire, E = entre en jeu ; club et saison de la fiche)
     _delta_min, _aide_min = f"{n_(j.matchs, '{:.0f}')} matchs", None
     try:
-        if FEUILLES_F.exists() and CALENDRIER_F.exists():
-            _ft = requete("""SELECT f.statut, COUNT(*) AS n FROM read_parquet(?) f
-                JOIN read_parquet(?) c ON c.matchId = f.matchId
-                WHERE f.playerId = ? AND f.squadId = ? AND c.iterationId = ? AND f.statut IN ('T', 'E')
-                GROUP BY f.statut""", (str(FEUILLES_F), str(CALENDRIER_F), int(j.playerId), int(j.squadId),
-                                       int(j.iterationId)))
-            _nt = dict(zip(_ft["statut"].astype(str), _ft["n"].astype(int)))
-            if _nt:
+        _nt = titularisations(int(j.playerId), int(j.squadId), int(j.iterationId))
+        if _nt:
                 _delta_min += f" · {_nt.get('T', 0)} tit. · {_nt.get('E', 0)} entré"
                 _aide_min = (f"Titulaire {_nt.get('T', 0)} fois, entré en jeu {_nt.get('E', 0)} fois "
                              "(feuilles de match du club cette saison, tous postes).")
