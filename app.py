@@ -616,6 +616,14 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 .tri-niv-lab{font-family:var(--mono);font-size:.66rem;letter-spacing:.11em;text-transform:uppercase;color:var(--encre-3);font-weight:600;text-align:center;}
 .tri-niv svg{display:block;margin:.05rem 0;}
 .tri-niv-val{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 .4rem;font-family:var(--mono);font-size:.74rem;font-weight:600;white-space:nowrap;}
+/* 22/12/2026 : case Systeme · style (Style_Equipes) */
+.tri-style{background:#fff;border:1px solid var(--trait);border-radius:5px;padding:.35rem .6rem .45rem;margin:.1rem 0 .5rem;cursor:help;}
+.tri-style .tri-niv-lab{text-align:left;}
+.tri-style-lab2{margin-top:.35rem;}
+.tri-style-sys{font-size:.95rem;margin:.1rem 0 .15rem;}
+.tri-style-m{color:var(--encre-3);font-size:.78rem;}
+.tri-style-tag{display:inline-block;border:1px solid var(--encre,#111);border-radius:10px;padding:0 .45rem;margin:.1rem .25rem .1rem 0;font-size:.76rem;line-height:1.45;}
+.tri-style-lig{font-size:.8rem;line-height:1.35;}
 .tri-prog-lab{font-family:var(--mono);font-size:.74rem;letter-spacing:.11em;text-transform:uppercase;color:var(--encre-3);font-weight:600;margin-top:.15rem;}
 [class*="st-key-tri_infos_"] p{font-size:.88rem;margin-bottom:.1rem;line-height:1.35;}
 [class*="st-key-tri_infos_"] [data-testid="stVerticalBlock"]{gap:.1rem;}
@@ -3593,13 +3601,17 @@ CALENDRIER_F, FEUILLES_F = _DATA / "matchs_calendrier.parquet", _DATA / "matchs_
 def titularisations(pid: int, sq: int, it: int) -> dict:
     """22/12/2026 : {'T': titularisations, 'E': entrees en jeu} du joueur pour ce club et cette saison.
     DuckDB direct (pas requete() : sa reecriture SQL ne vise que la base)."""
-    if not (FEUILLES_F.exists() and CALENDRIER_F.exists()):
+    # 22/12/2026 : + style_titulaires.parquet (fiches de match de toutes les ligues, Style_Equipes) ;
+    # matchs_feuille ne couvrait que 4 competitions de la saison en cours. Un match compte une seule fois.
+    sources = [str(f) for f in (FEUILLES_F, _DATA / "style_titulaires.parquet") if f.exists()]
+    if not sources or not CALENDRIER_F.exists():
         return {}
     import duckdb
-    d = duckdb.execute("""SELECT f.statut::VARCHAR AS statut, COUNT(*) AS n FROM read_parquet(?) f
-        JOIN read_parquet(?) c ON c.matchId = f.matchId
-        WHERE f.playerId = ? AND f.squadId = ? AND c.iterationId = ? AND f.statut::VARCHAR IN ('T', 'E')
-        GROUP BY 1""", [str(FEUILLES_F), str(CALENDRIER_F), pid, sq, it]).df()
+    d = duckdb.execute("""SELECT statut, COUNT(DISTINCT matchId) AS n FROM (
+            SELECT f.matchId, f.statut::VARCHAR AS statut FROM read_parquet(?, union_by_name=true) f
+            WHERE f.playerId = ? AND f.squadId = ? AND f.statut::VARCHAR IN ('T', 'E')) x
+        WHERE matchId IN (SELECT matchId FROM read_parquet(?) WHERE iterationId = ?)
+        GROUP BY 1""", [sources, pid, sq, str(CALENDRIER_F), it]).df()
     return dict(zip(d["statut"], d["n"].astype(int)))
 JEU_SAISONS = {"25/26": "passe", "2025": "passe", "26/27": "cours", "2026": "cours"}   # SETS de Pivot_Aerien_Nine
 POSTES_COURTS = {"GOALKEEPER": "Gardien", "CENTRAL_DEFENDER": "Défenseur central", "LEFT_WINGBACK_DEFENDER": "Latéral gauche",
@@ -6178,6 +6190,8 @@ def carte_joueur(j, extra=None) -> None:
                 if len(_lot) > 3:
                     _cols = st.columns([1, 1, 1, 2])
                 _cols[3].markdown(_case_niveau(j), unsafe_allow_html=True)
+                if (_st := _case_style(j)):      # 22/12/2026 (Alex) : systeme, style equipe, contexte championnat
+                    _cols[3].markdown(_st, unsafe_allow_html=True)
 
     _detail = (
         f"**Score {n_(j.score_v8)}** = performance {n_(j.performance)} "
@@ -7517,6 +7531,58 @@ def _case_niveau(j) -> str:
               f'<span style="color:{cl}">○ {tr("Ligue")} {vl} {tl}</span></div></div>')
 
 
+@st.cache_resource(show_spinner=False)
+def _styles() -> tuple[dict, dict]:
+    """22/12/2026 (Style_Equipes/) : {iterationId: ligne championnat}, {(iterationId, squadId): ligne equipe}."""
+    fl, fe = _DATA / "style_championnats.parquet", _DATA / "style_equipes.parquet"
+    if not (fl.exists() and fe.exists()):
+        return {}, {}
+    L = pd.read_parquet(fl)
+    E = pd.read_parquet(fe)
+    return ({int(r.iterationId): r for r in L.itertuples()},
+            {(int(r.iterationId), int(r.squadId)): r for r in E.itertuples()})
+
+
+def _case_style(j) -> str:
+    """22/12/2026 (Alex) : systeme le plus utilise + style de l'equipe (vs sa ligue, ajuste adversaire)
+    + contexte du championnat (vs tous les championnats), en quelques mots. Detail au survol."""
+    try:
+        L, E = _styles()
+        lg = L.get(int(j.iterationId))
+        eq = E.get((int(j.iterationId), int(j.squadId)))
+    except Exception:
+        return ""
+    if lg is None and eq is None:
+        return ""
+    esc = html.escape
+    h, aide = [], []
+    if eq is not None:
+        sys_ = ""
+        if isinstance(eq.systeme, str):
+            sys_ = f'<b>{esc(eq.systeme)}</b> <span class="tri-style-m">{eq.systeme_part:.0%}</span>'
+            if isinstance(eq.systeme_2, str) and (eq.systeme_2_part or 0) >= 0.2:
+                sys_ += f' <span class="tri-style-m">· {esc(eq.systeme_2)} {eq.systeme_2_part:.0%}</span>'
+            if isinstance(eq.systeme_recent, str):
+                sys_ += f' <span class="tri-style-m">· {tr("récemment")} {esc(eq.systeme_recent)}</span>'
+        tags = [t for t in str(eq.style or "").split(" · ") if t]
+        chips = "".join(f'<span class="tri-style-tag">{esc(tr(t))}</span>' for t in tags) or \
+            f'<span class="tri-style-m">{tr("Style proche de la moyenne de la ligue")}</span>'
+        h.append(f'<div class="tri-niv-lab">{tr("Système · style")}</div><div class="tri-style-sys">{sys_}</div>'
+                 f'<div>{chips}</div>')
+        if eq.base_style == "entraineur actuel":
+            aide.append(tr("Style de l'équipe calculé sous l'entraîneur actuel") +
+                        (f" ({eq.entraineur})" if isinstance(eq.entraineur, str) else ""))
+    if lg is not None:
+        lect = json.loads(lg.lectures)
+        txt = " · ".join(esc(tr(d["etiquette"])) for d in lect) or esc(tr("Championnat proche de la moyenne"))
+        h.append(f'<div class="tri-niv-lab tri-style-lab2">{tr("Contexte championnat")}</div>'
+                 f'<div class="tri-style-lig">{txt}</div>')
+        aide += [f'{tr(d["etiquette"])} : {tr(d["lecture"])}. {tr("Scouting")} : {tr(d["scouting"])}.' for d in lect]
+    aide.append(tr("Équipe comparée à sa ligue, ajustée à la force des adversaires ; championnat comparé à tous les "
+                   "championnats couverts."))
+    return f'<div class="tri-style" title="{esc(chr(10).join(aide))}">{"".join(h)}</div>'
+
+
 def fiche_resume(j, ctx: str, m=None) -> None:
     """Fiche resume d'un joueur, tenant sur un ecran : identite, score, chiffres
     cles, profils, piliers. Un clic sur le nom ouvre la fiche complete.
@@ -7623,6 +7689,8 @@ def fiche_resume(j, ctx: str, m=None) -> None:
                     else:
                         legende_feux = True
         with d:
+            if (_st := _case_style(j)):          # 22/12/2026 (Alex) : systeme, style equipe, contexte championnat
+                st.markdown(_st, unsafe_allow_html=True)
             _heatmap_compacte(j, f"{ctx}_{cle[0]}")
             if legende_feux:
                 st.caption("🟢 🟠 🔴 Défense de l'équipe : clique sur positionnement défensif pour sa fiche.")
