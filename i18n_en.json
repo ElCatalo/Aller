@@ -3255,5 +3255,15 @@
 " contre le top du championnat",
 " against the top of the league"
 ]
-]
+],
+"Nouveau pied fort": "New preferred foot",
+"Le pied corrigé tient tant qu'Impect renvoie son pied actuel. Si Impect change de pied, c'est le sien qui reprend la main.": "The edited foot holds as long as Impect returns its current foot. If Impect changes it, its value takes over again.",
+"corrigé à la main": "edited manually",
+"Impect : non renseigné": "Impect: not provided",
+"Pied fort selon Impect. Double-clic sur la case pour le corriger.": "Preferred foot according to Impect. Double-click the box to edit it.",
+"Pied corrigé à la main. Double-clic sur la case pour le corriger.": "Foot edited manually. Double-click the box to edit it.",
+"Pied corrigé à la main": "Foot edited manually",
+"Double-clic sur la case pour le corriger.": "Double-click the box to edit it.",
+"Corrigé à la main": "Edited manually",
+"pied Impect": "Impect foot"
 }

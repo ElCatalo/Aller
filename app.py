@@ -1289,7 +1289,7 @@ def requete(sql: str, params: tuple = (), memoire: bool = True) -> pd.DataFrame:
     _df = _lire(sql, params, "jeunes" if BASE_JEUNES and JEUNES_DB is not None else "principale")
     # 13/12/2026 : fins de contrat corrigees a la main (regle : voir contrats_effectifs)
     if "appliquer_contrats" in globals():
-        _df = appliquer_tailles(appliquer_contrats(_df))        # 13/12/2026 : tailles corrigees aussi
+        _df = appliquer_pieds(appliquer_tailles(appliquer_contrats(_df)))   # 13/12 tailles, 22/12 pied fort
     return _df
 
 
@@ -2328,6 +2328,10 @@ def con_listes():
     c.execute("""CREATE TABLE IF NOT EXISTS tailles_manuelles (
         playerId BIGINT, taille_manuelle INTEGER, taille_impect_ref INTEGER, modifie_le TIMESTAMP,
         modifie_par VARCHAR)""")
+    # 22/12/2026 : pied fort corrige a la main, meme regle que la taille (pied_impect_ref).
+    c.execute("""CREATE TABLE IF NOT EXISTS pieds_manuels (
+        playerId BIGINT, pied_manuel VARCHAR, pied_impect_ref VARCHAR, modifie_le TIMESTAMP,
+        modifie_par VARCHAR)""")
     c.execute("""CREATE TABLE IF NOT EXISTS tri_feux (
         playerId BIGINT, critere VARCHAR, feu VARCHAR, modifie_le TIMESTAMP, modifie_par VARCHAR)""")
     return c
@@ -2817,7 +2821,109 @@ def taille_enregistrer(pid, taille_manuelle, taille_impect) -> None:
     _tailles_manuelles.clear()
 
 
-# Double-clic sur une case « Fin de contrat » / « Taille » (13/12/2026, Alex : pas de bouton en plus).
+# Pied fort corrige a la main (22/12/2026, Alex) : le pied Impect n'est pas toujours juste.
+# MEME REGLE que la taille : pied_impect_ref = pied Impect au moment de la correction ; si Impect
+# change de pied, c'est le sien qui reprend la main.
+PIEDS_VALEURS = ["droit", "gauche", "les deux"]
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _pieds_manuels() -> pd.DataFrame:
+    try:
+        r = sql_listes("SELECT playerId, pied_manuel, pied_impect_ref, modifie_le, modifie_par FROM pieds_manuels")
+    except Exception:
+        r = []
+    return pd.DataFrame(r, columns=["playerId", "pied_manuel", "pied_impect_ref", "modifie_le", "modifie_par"])
+
+
+def _pied_ou_none(v):
+    return v if isinstance(v, str) and v in PIEDS_VALEURS else None
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _pied_impect(pids: tuple) -> dict:
+    """Pied fort Impect (celui de la base) des joueurs cites."""
+    out = {}
+    if not pids:
+        return out
+    liste = ",".join(str(int(p)) for p in pids)
+    for con in (connexion,) + ((connexion_jeunes,) if JEUNES_DB is not None else ()):
+        try:
+            for pid, p in con().execute(
+                    f"SELECT playerId, pied_fort FROM dim_joueur WHERE playerId IN ({liste})").fetchall():
+                out.setdefault(int(pid), _pied_ou_none(p))
+        except Exception:
+            pass
+    return out
+
+
+def pieds_effectifs() -> dict:
+    """{playerId: pied manuel} pour les corrections qui tiennent encore."""
+    m = _pieds_manuels()
+    if m.empty:
+        return {}
+    imp = _pied_impect(tuple(sorted(int(p) for p in m["playerId"])))
+    eff = {}
+    for r in m.itertuples():
+        pid = int(r.playerId)
+        if pid in imp and imp[pid] != _pied_ou_none(r.pied_impect_ref):
+            continue                         # Impect a change de pied : il reprend la main
+        if (p := _pied_ou_none(r.pied_manuel)) is not None:
+            eff[pid] = p
+    return eff
+
+
+def pied_manuel_info(pid) -> dict | None:
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return None
+    if pid not in pieds_effectifs():
+        return None
+    r = _pieds_manuels().set_index("playerId").loc[pid]
+    if isinstance(r, pd.DataFrame):
+        r = r.iloc[-1]
+    return {"manuel": _pied_ou_none(r.pied_manuel), "impect": _pied_ou_none(r.pied_impect_ref),
+            "par": r.modifie_par, "le": pd.to_datetime(r.modifie_le, errors="coerce")}
+
+
+def appliquer_pieds(df: pd.DataFrame) -> pd.DataFrame:
+    if not isinstance(df, pd.DataFrame) or df.empty or "pied_fort" not in df or "playerId" not in df:
+        return df
+    eff = pieds_effectifs()
+    if not eff:
+        return df
+    pids = pd.to_numeric(df["playerId"], errors="coerce")
+    masque = pids.isin(list(eff))
+    if not masque.any():
+        return df
+    df = df.copy()
+    df["pied_fort"] = df["pied_fort"].astype(object)
+    df.loc[masque, "pied_fort"] = pids[masque].astype("int64").map(eff)
+    return df
+
+
+def sql_pied(colonne: str = "pied_fort") -> str:
+    """Expression SQL du pied fort effectif (corrections manuelles comprises), pour le filtre.
+    La table de valeurs n'a pas de colonne playerId : `playerId` designe la table de la requete."""
+    eff = pieds_effectifs()
+    if not eff:
+        return colonne
+    valeurs = ",".join(f"({int(p)},'{v}')" for p, v in eff.items() if v in PIEDS_VALEURS)
+    return f"coalesce((SELECT pm_v FROM (VALUES {valeurs}) pm(pm_p, pm_v) WHERE pm_p = playerId), {colonne})"
+
+
+def pied_enregistrer(pid, pied_manuel, pied_impect) -> None:
+    sql_listes("DELETE FROM pieds_manuels WHERE playerId=?", [int(pid)])
+    if pied_manuel is not None:
+        sql_listes("INSERT INTO pieds_manuels (playerId, pied_manuel, pied_impect_ref, modifie_le, "
+                   "modifie_par) VALUES (?,?,?,now(),?)",
+                   [int(pid), pied_manuel, pied_impect, st.session_state.get("connecte", "?")])
+    _pieds_manuels.clear()
+
+
+# Double-clic sur une case « Fin de contrat » / « Taille » (13/12/2026, Alex : pas de bouton en plus),
+# « Pied » depuis le 22/12/2026.
 # Les fiches inscrivent leur joueur dans FICHES_EDITABLES et posent leurs cases dans un bloc
 # `rcsc_edit_<playerId>_<contexte>` ; ecoute_double_clic(), en bas de page, monte un composant JS
 # invisible qui renvoie « champ:playerId:horodatage » et ouvre la fenetre de correction.
@@ -2837,6 +2943,7 @@ export default function(component) {
     const lab = ((m.querySelector('[data-testid="stMetricLabel"]') || {}).innerText || '').trim().toLowerCase();
     if (lab.startsWith('fin de contrat') || lab.startsWith('contract')) return 'contrat';
     if (lab.startsWith('taille') || lab.startsWith('height')) return 'taille';
+    if (lab === 'pied' || lab === 'foot') return 'pied';
     return null;
   };
   const marquer = () => document.querySelectorAll('[class*="st-key-rcsc_edit_"] [data-testid="stMetric"]')
@@ -2931,6 +3038,38 @@ def _dialogue_taille(j) -> None:
             st.error(f"Enregistrement impossible : {type(e).__name__}")
 
 
+@st.dialog("Pied fort")
+def _dialogue_pied(j) -> None:
+    info = pied_manuel_info(j.playerId)
+    imp = _pied_impect((int(j.playerId),)).get(int(j.playerId))
+    st.markdown(f"**{j.nom}**")
+    st.caption(f"Impect : {tr(imp)}" if imp else "Impect : non renseigné")
+    if info:
+        st.caption(f"Corrigé à la main : {tr(info['manuel'])}"
+                   + (f" · {info['par']}" if info.get("par") else "")
+                   + (f", le {info['le']:%d/%m/%Y}" if pd.notna(info.get("le")) else ""))
+    val = (info or {}).get("manuel") or imp or "droit"
+    p = st.radio("Nouveau pied fort", PIEDS_VALEURS, index=PIEDS_VALEURS.index(val), horizontal=True,
+                 format_func=tr, key="pf_dlg_val")
+    st.caption("Le pied corrigé tient tant qu'Impect renvoie son pied actuel. Si Impect change "
+               "de pied, c'est le sien qui reprend la main.")
+    c1, c2 = st.columns(2)
+    if c1.button("Enregistrer", key="pf_dlg_ok", type="primary", width="stretch"):
+        try:
+            pied_enregistrer(j.playerId, p, imp)
+            st.toast(f"Pied fort de {j.nom} : {tr(p)}", icon=":material/check:")
+            st.rerun()
+        except Exception as e:  # noqa: BLE001
+            st.error(f"Enregistrement impossible : {type(e).__name__}")
+    if info and c2.button("Revenir à Impect", key="pf_dlg_rz", width="stretch"):
+        try:
+            pied_enregistrer(j.playerId, None, None)
+            st.toast(f"Pied fort de {j.nom} : pied Impect", icon=":material/undo:")
+            st.rerun()
+        except Exception as e:  # noqa: BLE001
+            st.error(f"Enregistrement impossible : {type(e).__name__}")
+
+
 def ecoute_double_clic() -> None:
     """En bas de page : composant invisible ; un double-clic sur une case corrigeable ouvre sa fenetre."""
     if not FICHES_EDITABLES:
@@ -2951,6 +3090,8 @@ def ecoute_double_clic() -> None:
         _dialogue_contrat(j)
     elif champ == "taille":
         _dialogue_taille(j)
+    elif champ == "pied":
+        _dialogue_pied(j)
 
 
 
@@ -3156,7 +3297,7 @@ if pays:
 if niveaux:
     where.append(f"niveau IN ({','.join('?' * len(niveaux))})"); params += [float(n) for n in niveaux]
 if pieds:
-    where.append(f"pied_fort IN ({','.join('?' * len(pieds))})"); params += pieds
+    where.append(f"{sql_pied()} IN ({','.join('?' * len(pieds))})"); params += pieds   # 22/12 : pied corrige
 # La table du monitoring n'a pas la date de fin de contrat : en Monitoring le
 # filtre passe par la table des joueurs (dim_joueur), a laquelle la date est
 # rattachee. Meme regle dans les deux onglets.
@@ -6161,7 +6302,11 @@ def carte_joueur(j, extra=None) -> None:
                            "Date de fin de contrat selon Impect. ")
                           + "Une date dépassée veut dire que la fiche n'est pas à jour ou que le joueur est "
                             "libre : à vérifier. Double-clic sur la case pour la corriger."))
-    _mets += [("Pied", j.pied_fort or "—", None, None),
+    _mets += [("Pied", j.pied_fort or "—",
+               "corrigé à la main" if (_pd_man := pied_manuel_info(j.playerId)) else None,
+               (f"Pied corrigé à la main (Impect : {_pd_man['impect']}). " if _pd_man and _pd_man["impect"]
+                else "Pied corrigé à la main. " if _pd_man else "Pied fort selon Impect. ")
+               + "Double-clic sur la case pour le corriger."),
               ("Taille", n_(j.taille_cm, "{:.0f} cm"),
                "corrigée à la main" if (_tl_man := taille_manuelle_info(j.playerId)) else None,
                (f"Taille corrigée à la main (Impect : {_tl_man['impect']} cm). " if _tl_man and _tl_man["impect"]
@@ -7667,7 +7812,7 @@ def fiche_resume(j, ctx: str, m=None) -> None:
             l1 = [("Âge", n_(j.age), None), ("Minutes", n_(j.minutes, "{:.0f}"), _dl_min, _aide_min),
                   ("Fin de contrat", (f"{_fin:%m/%Y}" if pd.notna(_fin) else "—")
                    + (" ✎" if contrat_manuel_info(j.playerId) else ""), None)]   # ✎ = corrigee a la main
-            l2 = [("Pied", j.pied_fort or "—", None),
+            l2 = [("Pied", (j.pied_fort or "—") + (" ✎" if pied_manuel_info(j.playerId) else ""), None),
                   ("Taille", n_(j.taille_cm, "{:.0f} cm") + (" ✎" if taille_manuelle_info(j.playerId) else ""), None)]
             # 12/12/2026 (Alex) : buts · passes dec. pour tous les postes (la progression est montee en tete).
             if "buts" in j.index and pd.notna(j.buts):
