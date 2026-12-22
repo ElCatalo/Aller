@@ -3762,6 +3762,26 @@ def titularisations(pid: int, sq: int, it: int) -> dict:
         WHERE matchId IN (SELECT matchId FROM read_parquet(?) WHERE iterationId = ?)
         GROUP BY 1""", [sources, pid, sq, str(CALENDRIER_F), it]).df()
     return dict(zip(d["statut"], d["n"].astype(int)))
+
+
+@st.cache_data(ttl=12 * 3600, show_spinner=False)
+def titularisations_poste(pid: int, sq: int, it: int, position: str) -> dict:
+    """23/12/2026 (Alex) : comme titularisations(), mais seulement sur les matchs joues AU POSTE de la fiche
+    (les minutes de la fiche sont celles du poste). Postes voisins regroupes : « WINGER_ATTACKING_MIDFIELD »
+    couvre LEFT/RIGHT_WINGER et ATTACKING_MIDFIELD. Source des matchs par poste : matchs_joueurs_*.parquet."""
+    sources = [str(f) for f in (FEUILLES_F, _DATA / "style_titulaires.parquet") if f.exists()]
+    if not sources or not MATCHS_F:
+        return titularisations(pid, sq, it)
+    import duckdb
+    d = duckdb.execute("""SELECT statut, COUNT(DISTINCT matchId) AS n FROM (
+            SELECT f.matchId, f.statut::VARCHAR AS statut FROM read_parquet(?, union_by_name=true) f
+            WHERE f.playerId = ? AND f.squadId = ? AND f.statut::VARCHAR IN ('T', 'E')) x
+        WHERE matchId IN (SELECT matchId FROM read_parquet(?, union_by_name=true)
+                          WHERE playerId = ? AND squadId = ? AND iterationId = ?
+                            AND (position = ? OR strpos(?, position) > 0
+                                 OR (strpos(?, 'WINGER') > 0 AND position LIKE '%WINGER')))
+        GROUP BY 1""", [sources, pid, sq, [str(f) for f in MATCHS_F], pid, sq, it, position, position, position]).df()
+    return dict(zip(d["statut"], d["n"].astype(int)))
 JEU_SAISONS = {"25/26": "passe", "2025": "passe", "26/27": "cours", "2026": "cours"}   # SETS de Pivot_Aerien_Nine
 POSTES_COURTS = {"GOALKEEPER": "Gardien", "CENTRAL_DEFENDER": "Défenseur central", "LEFT_WINGBACK_DEFENDER": "Latéral gauche",
                  "RIGHT_WINGBACK_DEFENDER": "Latéral droit", "DEFENSE_MIDFIELD": "Milieu défensif",
@@ -6249,12 +6269,12 @@ def carte_joueur(j, extra=None) -> None:
     # (feuilles de match : T = titulaire, E = entre en jeu ; club et saison de la fiche)
     _delta_min, _aide_min = f"{n_(j.matchs, '{:.0f}')} matchs", None
     try:
-        _nt = titularisations(int(j.playerId), int(j.squadId), int(j.iterationId))
+        _nt = titularisations_poste(int(j.playerId), int(j.squadId), int(j.iterationId), str(j.position))
         if _nt:
                 # 23/12/2026 : texte court (la case tronquait « 14 matchs · 14 tit. · 0 e… ») ; matchs dans l'aide
                 _delta_min = f"{_nt.get('T', 0)} tit. · {_nt.get('E', 0)} ent."
                 _aide_min = (f"{n_(j.matchs, '{:.0f}')} matchs. Titulaire {_nt.get('T', 0)} fois, entré en jeu "
-                             f"{_nt.get('E', 0)} fois (feuilles de match du club cette saison, tous postes).")
+                             f"{_nt.get('E', 0)} fois (matchs joués à ce poste cette saison).")
     except Exception:
         pass
     _mets += [("Âge", n_(j.age), None, None),
@@ -7803,10 +7823,10 @@ def fiche_resume(j, ctx: str, m=None) -> None:
             # « 12 tit. + 2 ent. » remplace « 14 matchs » (la somme = les matchs joues, rappeles dans l'aide).
             _dl_min, _aide_min = f"{n_(j.matchs, '{:.0f}')} matchs", None
             try:
-                if (_nt := titularisations(int(j.playerId), int(j.squadId), int(j.iterationId))):
+                if (_nt := titularisations_poste(int(j.playerId), int(j.squadId), int(j.iterationId), str(j.position))):
                     _dl_min = f"{_nt.get('T', 0)} tit. + {_nt.get('E', 0)} ent."
                     _aide_min = (f"{n_(j.matchs, '{:.0f}')} matchs. Titulaire {_nt.get('T', 0)} fois, entré en jeu "
-                                 f"{_nt.get('E', 0)} fois (feuilles de match du club cette saison, tous postes).")
+                                 f"{_nt.get('E', 0)} fois (matchs joués à ce poste cette saison).")
             except Exception:
                 pass
             l1 = [("Âge", n_(j.age), None), ("Minutes", n_(j.minutes, "{:.0f}"), _dl_min, _aide_min),
