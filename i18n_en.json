@@ -2030,7 +2030,13 @@
 "progresse par les couloirs, beaucoup de centres": "progresses down the flanks, many crosses",
 "progresse par l'axe et les demi-espaces": "progresses through the centre and half-spaces",
 "progresse beaucoup par le dribble": "progresses a lot by dribbling",
-"presse fort et vite juste après la perte": "presses hard and fast right after losing the ball"
+"presse fort et vite juste après la perte": "presses hard and fast right after losing the ball",
+"meneur noté comme ailier": "playmaker rated as a winger",
+":material/swap_horiz: Fiche du meneur (10) notée avec la grille des ailiers : mêmes minutes et mêmes données que sa fiche 10. Classée parmi les ailiers sans faire partie de leur pool.": ":material/swap_horiz: Playmaker (10) card rated with the winger grid: same minutes and data as their 10 card. Ranked among wingers without being part of their pool.",
+"ailier gauche noté comme meneur": "left winger rated as a playmaker",
+"ailier droit noté comme meneur": "right winger rated as a playmaker",
+":material/swap_horiz: Fiche d'ailier notée avec la grille des meneurs (10) : mêmes minutes et mêmes données que sa fiche d'ailier. Classée parmi les 10 sans faire partie de leur pool.": ":material/swap_horiz: Winger card rated with the playmaker (10) grid: same minutes and data as their winger card. Ranked among 10s without being part of their pool.",
+"Range le joueur dans cette liste du poste choisi (il y est déplacé s'il est déjà classé à ce poste). La fiche affichée ici devient celle que la liste montre.": "Puts the player in this list for the chosen position (moved there if already listed at this position). The card shown here becomes the one the list displays."
 },
 "f": [
 [

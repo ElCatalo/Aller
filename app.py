@@ -1525,7 +1525,10 @@ def noms_piliers(serie: pd.Series, archetypes=None) -> pd.Series:
 POSTES_REGROUPES = {"LEFT_RIGHT_WINGER": "ailier gauche et ailier droit",
                     "LEFT_RIGHT_WINGBACK_DEFENDER": "latéral gauche et latéral droit",
                     "ATTACKING_MIDFIELD_CENTER_FORWARD": "meneur et avant-centre",
-                    "WINGER_ATTACKING_MIDFIELD": "ailier et meneur"}
+                    "WINGER_ATTACKING_MIDFIELD": "ailier et meneur",
+                    "ATTACKING_MIDFIELD_AS_WG": "meneur noté comme ailier",
+                    "LEFT_WINGER_AS_TEN": "ailier gauche noté comme meneur",
+                    "RIGHT_WINGER_AS_TEN": "ailier droit noté comme meneur"}   # 23/12/2026 (db_build)
 try:
     VOISINS_DISPO = "fusion_voisins" in _colonnes("v_joueurs") and \
         "v_joueurs_sans_voisins" in set(connexion().execute(
@@ -2307,6 +2310,8 @@ def con_listes():
         source VARCHAR, note VARCHAR, ajoute_le TIMESTAMP, modifie_le TIMESTAMP, modifie_par VARCHAR)""")
     # 18/12/2026 : sous-liste des deux listes de suivi (TRI_SOUS_LISTES), vide = a repartir.
     c.execute("ALTER TABLE tri_listes ADD COLUMN IF NOT EXISTS sous_liste VARCHAR")
+    # 23/12/2026 (cas Odefalk) : fiche (position Impect) choisie depuis la fiche complete.
+    c.execute("ALTER TABLE tri_listes ADD COLUMN IF NOT EXISTS fiche_position VARCHAR")
     c.execute("""CREATE TABLE IF NOT EXISTS tri_historique (
         archetype VARCHAR, playerId BIGINT, nom VARCHAR, de VARCHAR, vers VARCHAR,
         quand TIMESTAMP, par VARCHAR)""")
@@ -4760,6 +4765,8 @@ HEATMAP_POSTES_FICHE = {
     "LEFT_RIGHT_WINGBACK_DEFENDER": ("LEFT_WINGBACK_DEFENDER", "RIGHT_WINGBACK_DEFENDER"),
     "ATTACKING_MIDFIELD_CENTER_FORWARD": ("ATTACKING_MIDFIELD", "CENTER_FORWARD"),
     "WINGER_ATTACKING_MIDFIELD": ("LEFT_WINGER", "RIGHT_WINGER", "ATTACKING_MIDFIELD"),
+    "ATTACKING_MIDFIELD_AS_WG": ("ATTACKING_MIDFIELD",),          # 23/12/2026 : 10 note comme ailier
+    "LEFT_WINGER_AS_TEN": ("LEFT_WINGER",), "RIGHT_WINGER_AS_TEN": ("RIGHT_WINGER",),   # ailier note comme 10
 }
 HEATMAP_REPLI_POSTE = {"ATTACKING_MIDFIELD": "DEFENSE_CENTRAL_MIDFIELD"}
 
@@ -6202,7 +6209,13 @@ def carte_joueur(j, extra=None) -> None:
             st.markdown(_drap, unsafe_allow_html=True, width="content")
         bouton_comparer(*cle, j.nom, key=f"fiche_{_cle_texte(cle)}", libelle=":material/compare_arrows: Comparer")
         choix_presentation("fiche")
-    if j.position in POSTES_REGROUPES:
+    if j.position in ("LEFT_WINGER_AS_TEN", "RIGHT_WINGER_AS_TEN"):   # 23/12/2026 (Alex) : ailier note comme 10
+        st.caption(":material/swap_horiz: Fiche d'ailier notée avec la grille des meneurs (10) : mêmes minutes et "
+                   "mêmes données que sa fiche d'ailier. Classée parmi les 10 sans faire partie de leur pool.")
+    elif j.position == "ATTACKING_MIDFIELD_AS_WG":         # 23/12/2026 (Alex) : 10 note comme ailier
+        st.caption(":material/swap_horiz: Fiche du meneur (10) notée avec la grille des ailiers : mêmes minutes et "
+                   "mêmes données que sa fiche 10. Classée parmi les ailiers sans faire partie de leur pool.")
+    elif j.position in POSTES_REGROUPES:
         st.caption(f":material/add: Fiche regroupée : {POSTES_REGROUPES[j.position]} additionnés (aucun des deux "
                    "n'atteint 400 minutes seul). Classée parmi les fiches du poste sans en faire partie ; "
                    "pas de jeu sous pression ni de carte des touches pour ce regroupement.")
@@ -6850,7 +6863,8 @@ def tri_ids_classes(arch: str, tous_postes: bool) -> list[int]:
 
 
 def tri_classer(arch: str, player_id, categorie: str | None, nom=None, club=None,
-                memoriser: bool = True, sous_liste: str | None = TRI_GARDER) -> None:
+                memoriser: bool = True, sous_liste: str | None = TRI_GARDER,
+                fiche: str | None = TRI_GARDER) -> None:
     """Range un joueur dans une liste du poste (categorie None : le remet a trier).
 
     Une seule ligne par (poste, joueur) : le classer ailleurs le deplace. Chaque
@@ -6859,9 +6873,11 @@ def tri_classer(arch: str, player_id, categorie: str | None, nom=None, club=None
     l'autre (Tres interessant <-> Suivi) et la vide ailleurs ; sinon code ou None.
     """
     pid = int(player_id)
-    avant = sql_listes("SELECT categorie, nom, club, source, note, ajoute_le, sous_liste FROM tri_listes "
-                       "WHERE archetype=? AND playerId=?", [arch, pid])
-    cat0, nom0, club0, src0, note0, ajoute0, sous0 = avant[0] if avant else (None,) * 7
+    avant = sql_listes("SELECT categorie, nom, club, source, note, ajoute_le, sous_liste, fiche_position "
+                       "FROM tri_listes WHERE archetype=? AND playerId=?", [arch, pid])
+    cat0, nom0, club0, src0, note0, ajoute0, sous0, fiche0 = avant[0] if avant else (None,) * 8
+    if fiche == TRI_GARDER:          # 23/12/2026 : la fiche choisie suit le joueur d'une liste a l'autre
+        fiche = fiche0
     nom, club = _txt(nom) if nom is not None else nom0, _txt(club) if club is not None else club0
     if sous_liste == TRI_GARDER:
         sous_liste = sous0 if categorie in TRI_AVEC_SOUS_LISTES and cat0 in TRI_AVEC_SOUS_LISTES else None
@@ -6876,9 +6892,9 @@ def tri_classer(arch: str, player_id, categorie: str | None, nom=None, club=None
     if categorie:
         # source 'app' : un joueur deplace a la main n'est plus jamais touche par le fichier Excel.
         sql_listes("INSERT INTO tri_listes (archetype, playerId, categorie, nom, club, source, note, ajoute_le, "
-                   "modifie_le, modifie_par, sous_liste) VALUES (?,?,?,?,?,'app',?,"
-                   "COALESCE(CAST(? AS TIMESTAMP), now()),now(),?,?)",
-                   [arch, pid, categorie, nom, club, note0, ajoute0, par, sous_liste])
+                   "modifie_le, modifie_par, sous_liste, fiche_position) VALUES (?,?,?,?,?,'app',?,"
+                   "COALESCE(CAST(? AS TIMESTAMP), now()),now(),?,?,?)",
+                   [arch, pid, categorie, nom, club, note0, ajoute0, par, sous_liste, fiche])
     if categorie != cat0:   # simple changement de sous-liste : pas un mouvement entre listes
         sql_listes("INSERT INTO tri_historique (archetype, playerId, nom, de, vers, quand, par) "
                    "VALUES (?,?,?,?,?,now(),?)", [arch, pid, nom, cat0, categorie, par])
@@ -7105,10 +7121,11 @@ def bloc_envoi_liste(j, cle) -> None:
     dest = c2.selectbox("Liste", cibles, key=f"fl_dest_{cle}", format_func=_nom_cible)
     if c3.button("Envoyer", key=f"fl_ok_{cle}", width="stretch", type="primary",
                  help="Range le joueur dans cette liste du poste choisi (il y est déplacé s'il est déjà classé "
-                      "à ce poste)."):
+                      "à ce poste). La fiche affichée ici devient celle que la liste montre."):
         cat, _, sous = dest.partition("|")
         tri_classer(poste, pid, cat, j.nom, j.club,
-                    sous_liste=sous if sous in TRI_SOUS_LISTES else None)
+                    sous_liste=sous if sous in TRI_SOUS_LISTES else None,
+                    fiche=j.position if poste == j.archetype_courant else TRI_GARDER)
         st.session_state["_message_listes"] = f"{j.nom} → {poste} · {_nom_cible(dest)}"
         st.rerun()
 
@@ -7412,7 +7429,7 @@ def ligne_alerte(player_id: int):
 
 def tri_enrichir(player_ids: tuple, arch: str) -> pd.DataFrame:
     """Valeurs actuelles des joueurs d'une liste : leur ligne a ce poste (la plus
-    recente, puis la plus jouee), a defaut leur ligne la plus recente ailleurs."""
+    recente, puis la fiche choisie, puis la meilleure), a defaut leur ligne la plus recente ailleurs."""
     if not player_ids:
         return pd.DataFrame()
     # 26/11/2026 (Alex, cas Filip Jørgensen) : la saison la plus recente prime sur le poste.
@@ -7423,9 +7440,19 @@ def tri_enrichir(player_ids: tuple, arch: str) -> pd.DataFrame:
     # on prend le poste le plus proche de la liste (TEN -> EIGHT avant SIX, etc.).
     proches = POSTES_PROCHES.get(arch, [arch])
     rang = "CASE archetype " + " ".join(f"WHEN '{a}' THEN {i}" for i, a in enumerate(proches)) + " ELSE 99 END"
+    # 23/12/2026 (Alex, cas Odefalk : « 10 seul » 702 min 39,6 choisie au lieu de « 10 + 9 » 481 min 80,0) :
+    # a saison et poste egaux, la fiche memorisee a l'envoi depuis la fiche complete, sinon le MEILLEUR
+    # score (et non plus le plus de minutes). Toutes les fiches ont deja passe le seuil de minutes.
+    fiches = {int(p): f for p, f in sql_listes(
+        f"SELECT playerId, fiche_position FROM tri_listes WHERE archetype=? AND fiche_position IS NOT NULL "
+        f"AND playerId IN ({','.join('?' * len(player_ids))})", [arch, *[int(p) for p in player_ids]])
+        if f and re.fullmatch(r"[A-Z_]+", f)}
+    choisie = ("CASE WHEN archetype = '" + arch + "' AND (" + " OR ".join(
+        f"(playerId = {p} AND position = '{f}')" for p, f in fiches.items()) + ") THEN 0 ELSE 1 END, "
+        if fiches else "")
     return requete(f"""SELECT {CHAMPS} FROM v_joueurs WHERE playerId IN ({','.join('?' * len(player_ids))})
         QUALIFY row_number() OVER (PARTITION BY playerId ORDER BY {FIN_SAISON_SQL} DESC,
-                                   {rang}, minutes_jouees DESC) = 1""",
+                                   {rang}, {choisie}score DESC NULLS LAST, minutes_jouees DESC) = 1""",
                    tuple(int(p) for p in player_ids))
 
 
