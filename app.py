@@ -2840,6 +2840,11 @@ def _pied_ou_none(v):
     return v if isinstance(v, str) and v in PIEDS_VALEURS else None
 
 
+def pied_texte(v) -> str:
+    """Pied fort a afficher : « — » si vide ou NaN (22/12 : NaN est vrai pour `or` -> float + str plantait)."""
+    return v.strip() if isinstance(v, str) and v.strip() else "—"
+
+
 @st.cache_data(ttl=60, show_spinner=False)
 def _pied_impect(pids: tuple) -> dict:
     """Pied fort Impect (celui de la base) des joueurs cites."""
@@ -6322,7 +6327,7 @@ def carte_joueur(j, extra=None) -> None:
                            "Date de fin de contrat selon Impect. ")
                           + "Une date dépassée veut dire que la fiche n'est pas à jour ou que le joueur est "
                             "libre : à vérifier. Double-clic sur la case pour la corriger."))
-    _mets += [("Pied", j.pied_fort or "—",
+    _mets += [("Pied", pied_texte(j.pied_fort),
                "corrigé à la main" if (_pd_man := pied_manuel_info(j.playerId)) else None,
                (f"Pied corrigé à la main (Impect : {_pd_man['impect']}). " if _pd_man and _pd_man["impect"]
                 else "Pied corrigé à la main. " if _pd_man else "Pied fort selon Impect. ")
@@ -7832,7 +7837,7 @@ def fiche_resume(j, ctx: str, m=None) -> None:
             l1 = [("Âge", n_(j.age), None), ("Minutes", n_(j.minutes, "{:.0f}"), _dl_min, _aide_min),
                   ("Fin de contrat", (f"{_fin:%m/%Y}" if pd.notna(_fin) else "—")
                    + (" ✎" if contrat_manuel_info(j.playerId) else ""), None)]   # ✎ = corrigee a la main
-            l2 = [("Pied", (j.pied_fort or "—") + (" ✎" if pied_manuel_info(j.playerId) else ""), None),
+            l2 = [("Pied", pied_texte(j.pied_fort) + (" ✎" if pied_manuel_info(j.playerId) else ""), None),
                   ("Taille", n_(j.taille_cm, "{:.0f} cm") + (" ✎" if taille_manuelle_info(j.playerId) else ""), None)]
             # 12/12/2026 (Alex) : buts · passes dec. pour tous les postes (la progression est montee en tete).
             if "buts" in j.index and pd.notna(j.buts):
