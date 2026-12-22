@@ -1,6 +1,18 @@
 {
 "p": [
 [
+"(\\d+) tit\\. \\+ (\\d+) ent\\.",
+"{1} starts + {2} sub"
+],
+[
+"(\\d+) tit\\. · (\\d+) ent\\.",
+"{1} starts · {2} sub"
+],
+[
+"(\\d+) matchs\\. Titulaire (\\d+) fois, entré en jeu (\\d+) fois \\(feuilles de match du club cette saison, tous postes\\)\\.",
+"{1} matches. Started {2} times, came on {3} times (club match sheets this season, all positions)."
+],
+[
 "(\\d+) matchs · (\\d+) tit\\. · (\\d+) entré",
 "{1} matches · {2} starts · {3} sub"
 ],
@@ -1998,7 +2010,9 @@
 "Pressing et jeu long": "Pressing and long balls",
 "on presse haut et on se débarrasse vite du ballon : peu de construction": "high pressing and quick release of the ball: little build-up",
 "milieux jugés dans l'intensité plus que dans la construction": "midfielders judged on intensity more than build-up",
-"Que signifient ces lectures ?": "What do these readings mean?"
+"Que signifient ces lectures ?": "What do these readings mean?",
+"Temps effectif élevé": "High effective playing time",
+"ballon longtemps en jeu : peu d'arrêts et peu de fautes": "ball in play for long periods: few stoppages and few fouls"
 },
 "f": [
 [

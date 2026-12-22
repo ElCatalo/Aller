@@ -616,6 +616,8 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 .tri-niv-lab{font-family:var(--mono);font-size:.66rem;letter-spacing:.11em;text-transform:uppercase;color:var(--encre-3);font-weight:600;text-align:center;}
 .tri-niv svg{display:block;margin:.05rem 0;}
 .tri-niv-val{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 .4rem;font-family:var(--mono);font-size:.74rem;font-weight:600;white-space:nowrap;}
+/* 23/12/2026 : delta des cases de la fiche resume plus compact (titularisations + entrees) */
+[class*="st-key-tri_carte_"] [data-testid="stMetricDelta"]{font-size:.72rem;}
 /* 22/12/2026 : case Systeme · style (Style_Equipes) */
 .tri-style{background:#fff;border:1px solid var(--trait);border-radius:5px;padding:.35rem .6rem .45rem;margin:.1rem 0 .5rem;cursor:help;}
 .tri-style .tri-niv-lab{text-align:left;}
@@ -6108,9 +6110,10 @@ def carte_joueur(j, extra=None) -> None:
     try:
         _nt = titularisations(int(j.playerId), int(j.squadId), int(j.iterationId))
         if _nt:
-                _delta_min += f" · {_nt.get('T', 0)} tit. · {_nt.get('E', 0)} entré"
-                _aide_min = (f"Titulaire {_nt.get('T', 0)} fois, entré en jeu {_nt.get('E', 0)} fois "
-                             "(feuilles de match du club cette saison, tous postes).")
+                # 23/12/2026 : texte court (la case tronquait « 14 matchs · 14 tit. · 0 e… ») ; matchs dans l'aide
+                _delta_min = f"{_nt.get('T', 0)} tit. · {_nt.get('E', 0)} ent."
+                _aide_min = (f"{n_(j.matchs, '{:.0f}')} matchs. Titulaire {_nt.get('T', 0)} fois, entré en jeu "
+                             f"{_nt.get('E', 0)} fois (feuilles de match du club cette saison, tous postes).")
     except Exception:
         pass
     _mets += [("Âge", n_(j.age), None, None),
@@ -6188,16 +6191,25 @@ def carte_joueur(j, extra=None) -> None:
         for _debut in range(0, len(_mets), 5):
             _lot = _mets[_debut:_debut + 5]
             _dernier = _debut + 5 >= len(_mets)
-            # 14/12/2026 (Alex) : case Niveau club · ligue a droite de la derniere ligne (2 colonnes)
-            _cols = st.columns([1, 1, 1, 2]) if _dernier and len(_lot) <= 3 else st.columns(5)
+            # 14/12/2026 (Alex) : case Niveau club · ligue sur la derniere ligne.
+            # 23/12/2026 (Alex) : plus de trou -- Niveau club et Système · style cote a cote, ils prennent
+            # toute la place laissee par les dernieres metriques (1-2 metriques) ou une ligne a eux (3 et plus).
+            _st = _case_style(j)
+            _k = len(_lot)
+            if _dernier and _k <= 2:
+                _reste = (5 - _k) / (2 if _st else 1)
+                _cols = st.columns([1] * _k + [_reste] * (2 if _st else 1))
+            else:
+                _cols = st.columns(5)
             for _col, (_lab, _val, _delta, _aide) in zip(_cols, _lot):
                 _col.metric(_lab, _val, _delta, delta_color="off", help=_aide)
             if _dernier:
-                if len(_lot) > 3:
-                    _cols = st.columns([1, 1, 1, 2])
-                _cols[3].markdown(_case_niveau(j), unsafe_allow_html=True)
-                if (_st := _case_style(j)):      # 22/12/2026 (Alex) : systeme, style equipe, contexte championnat
-                    _cols[3].markdown(_st, unsafe_allow_html=True)
+                if _k > 2:
+                    _cols = st.columns(2 if _st else [3, 2])
+                    _k = 0
+                _cols[_k].markdown(_case_niveau(j), unsafe_allow_html=True)
+                if _st:                           # 22/12/2026 (Alex) : systeme, style equipe, contexte championnat
+                    _cols[_k + 1].markdown(_st, unsafe_allow_html=True)
 
     _detail = (
         f"**Score {n_(j.score_v8)}** = performance {n_(j.performance)} "
@@ -7642,7 +7654,17 @@ def fiche_resume(j, ctx: str, m=None) -> None:
         g, mil, d = st.columns([1.2, 1, 0.9], gap="medium")
         with g:
             _fin = pd.to_datetime(j.get("contrat_fin"), errors="coerce")
-            l1 = [("Âge", n_(j.age), None), ("Minutes", n_(j.minutes, "{:.0f}"), f"{n_(j.matchs, '{:.0f}')} matchs"),
+            # 23/12/2026 (Alex) : titularisations + entrees en jeu aussi sur la fiche resume. Place comptee :
+            # « 12 tit. + 2 ent. » remplace « 14 matchs » (la somme = les matchs joues, rappeles dans l'aide).
+            _dl_min, _aide_min = f"{n_(j.matchs, '{:.0f}')} matchs", None
+            try:
+                if (_nt := titularisations(int(j.playerId), int(j.squadId), int(j.iterationId))):
+                    _dl_min = f"{_nt.get('T', 0)} tit. + {_nt.get('E', 0)} ent."
+                    _aide_min = (f"{n_(j.matchs, '{:.0f}')} matchs. Titulaire {_nt.get('T', 0)} fois, entré en jeu "
+                                 f"{_nt.get('E', 0)} fois (feuilles de match du club cette saison, tous postes).")
+            except Exception:
+                pass
+            l1 = [("Âge", n_(j.age), None), ("Minutes", n_(j.minutes, "{:.0f}"), _dl_min, _aide_min),
                   ("Fin de contrat", (f"{_fin:%m/%Y}" if pd.notna(_fin) else "—")
                    + (" ✎" if contrat_manuel_info(j.playerId) else ""), None)]   # ✎ = corrigee a la main
             l2 = [("Pied", j.pied_fort or "—", None),
@@ -7660,8 +7682,8 @@ def fiche_resume(j, ctx: str, m=None) -> None:
                 l2.append(("Buts · passes déc.", _bp, None))
             with st.container(key=cle_edition(j, ctx)):     # 13/12/2026 : contrat et taille au double-clic
                 for ligne in (l1, l2):
-                    for col, (lab, val, dl) in zip(st.columns(3), ligne):
-                        col.metric(lab, val, dl, delta_color="off")
+                    for col, (lab, val, dl, *_ai) in zip(st.columns(3), ligne):
+                        col.metric(lab, val, dl, delta_color="off", help=_ai[0] if _ai else None)
             with st.container(key=f"tri_infos_{ctx}_{cle[0]}"):
                 if prof := _profils_top(cle):
                     st.markdown(f"**Profils RCSC** : {prof}")
