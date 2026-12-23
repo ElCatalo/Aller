@@ -2036,7 +2036,14 @@
 "ailier gauche noté comme meneur": "left winger rated as a playmaker",
 "ailier droit noté comme meneur": "right winger rated as a playmaker",
 ":material/swap_horiz: Fiche d'ailier notée avec la grille des meneurs (10) : mêmes minutes et mêmes données que sa fiche d'ailier. Classée parmi les 10 sans faire partie de leur pool.": ":material/swap_horiz: Winger card rated with the playmaker (10) grid: same minutes and data as their winger card. Ranked among 10s without being part of their pool.",
-"Range le joueur dans cette liste du poste choisi (il y est déplacé s'il est déjà classé à ce poste). La fiche affichée ici devient celle que la liste montre.": "Puts the player in this list for the chosen position (moved there if already listed at this position). The card shown here becomes the one the list displays."
+"Range le joueur dans cette liste du poste choisi (il y est déplacé s'il est déjà classé à ce poste). La fiche affichée ici devient celle que la liste montre.": "Puts the player in this list for the chosen position (moved there if already listed at this position). The card shown here becomes the one the list displays.",
+"Attendu selon son équipe": "Expected given his team",
+"écart": "gap",
+"note brute": "raw rating",
+"Récupération projetée à Charleroi": "Projected ball winning at Charleroi",
+"Attendu : note moyenne du poste dans une équipe aussi dominante et solide (comparée à son championnat). Une équipe dominante laisse moins de ballons à récupérer.": "Expected: average rating for the position in a team as dominant and solid (compared with its league). A dominant team leaves fewer balls to win back.",
+"Projetée à Charleroi : attendu dans le contexte actuel du RSC Charleroi + {p} % de l'écart (la part qui se retrouve après un changement de club), à niveau de championnat égal.": "Projected at Charleroi: expected value in RSC Charleroi's current context + {p}% of the gap (the share that carries over after a change of club), at equal league level.",
+"Ne modifie pas la note.": "Does not change the rating."
 },
 "f": [
 [

@@ -1476,6 +1476,82 @@ def fiche_contexte_positionnement(ctx) -> None:
                    ":material/add: :material/remove: : centile moyen des CB, FB et SIX du club (100 = bon pour la note).")
 
 
+# 22/12/2026 (Alex) : recuperation attendue selon l'equipe (contexte_recuperation.py, Etude_Positionnement_Recuperation).
+# Une equipe dominante laisse moins de ballons a recuperer : la note du pilier est lue contre ce qu'on attend dans
+# ce contexte, et projetee dans le contexte actuel de Charleroi. Affichage seul, la note ne change pas.
+PILIER_REC = {"CB": "recuperation", "FB": "interventions", "SIX": "interventions", "EIGHT": "interventions"}
+
+
+def contexte_recuperation(cle: tuple):
+    """Ligne de recuperation attendue du joueur-saison-poste, None si la table ou la ligne manque."""
+    if len(cle) < 5 or cle[4] not in PILIER_REC:
+        return None
+    try:
+        d = requete("""SELECT * FROM fait_contexte_recuperation
+            WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?""", tuple(cle[:5]))
+    except duckdb.Error:
+        return None
+    return None if d.empty else d.iloc[0]
+
+
+def _textes_recuperation(cr) -> "tuple[str, str, str, str] | None":
+    """(ligne attendu ou '', cause ou '', ligne projection ou '', aide), deja traduits, sans HTML."""
+    if cr is None:
+        return None
+    en = anglais()
+
+    def n(v) -> str:
+        return f"{v:.0f}"
+
+    dp = ": " if en else " : "            # typographie : pas d'espace avant les deux-points en anglais
+    attendu = cause = proj = ""
+    if bool(cr["afficher"]):
+        attendu = (f"{tr('Attendu selon son équipe')}{dp}{n(cr['attendu'])} · {tr('écart')} {cr['ecart']:+.0f} "
+                   f"({tr('note brute')} {n(cr['rec'])})")
+        cause = str(cr["cause_en"] if en else cr["cause_fr"])
+    meme_club = int(cr["squadId"]) == 374 and pd.notna(cr.get("rc_iteration")) and int(cr["iterationId"]) == int(cr["rc_iteration"])
+    if pd.notna(cr["proj_charleroi"]) and not meme_club:
+        proj = f"{tr('Récupération projetée à Charleroi')}{dp}{n(cr['proj_charleroi'])}"
+    beta = {"CB": 37, "FB": 49, "SIX": 47, "EIGHT": 47}.get(str(cr["archetype"]), 40)
+    aide = (tr("Attendu : note moyenne du poste dans une équipe aussi dominante et solide (comparée à son championnat). "
+               "Une équipe dominante laisse moins de ballons à récupérer.") + " "
+            + tr("Projetée à Charleroi : attendu dans le contexte actuel du RSC Charleroi + {p} % de l'écart (la part "
+                 "qui se retrouve après un changement de club), à niveau de championnat égal.").replace("{p}", str(beta))
+            + " " + tr("Ne modifie pas la note."))
+    return attendu, cause, proj, aide
+
+
+def fiche_contexte_recuperation(cr) -> None:
+    """Repere du pilier recuperation / interventions dans la fiche classique (clic sur le pilier)."""
+    t = _textes_recuperation(cr)
+    if t is None or not (t[0] or t[2]):
+        return
+    attendu, cause, proj, aide = t
+    with st.container(border=True):
+        if attendu:
+            st.markdown(f"**{attendu}**")
+            st.caption(cause)
+        if proj:
+            st.markdown(f":material/flight_land: **{proj}**")
+        st.caption(aide)
+
+
+def _html_contexte_recuperation(cle: tuple) -> dict:
+    """Meme repere en HTML pour le panneau du camembert (nouvelle fiche)."""
+    cr = contexte_recuperation(cle)
+    t = _textes_recuperation(cr)
+    if t is None or not (t[0] or t[2]):
+        return {}
+    attendu, cause, proj, aide = t
+    e = html.escape
+    h = ""
+    if attendu:
+        h += f"<p><b>{e(attendu)}</b><br><i>{e(cause)}</i></p>"
+    if proj:
+        h += f"<p>✈ <b>{e(proj)}</b></p>"
+    return {PILIER_REC[str(cr["archetype"])]: f'<div class="ctx">{h}<p class="sous">{e(aide)}</p></div>'}
+
+
 def detail_pilier(cle: tuple, arch, choix, ctx=None) -> None:
     """Metriques derriere un pilier de la fiche (23/10/2026) : valeur brute de la saison et
     centile = Phi(z), z etant le score normal V10 deja oriente (100 = meilleur)."""
@@ -1488,6 +1564,8 @@ def detail_pilier(cle: tuple, arch, choix, ctx=None) -> None:
     choix = pilier_sans_feu(choix)
     if est_positionnement(choix, arch):
         fiche_contexte_positionnement(ctx)
+    elif arch in PILIER_REC and choix in (nom_pilier(PILIER_REC[arch], arch), tr(nom_pilier(PILIER_REC[arch], arch))):
+        fiche_contexte_recuperation(contexte_recuperation(cle))
     met = requete("""SELECT metrique, pilier, valeur_brute, z, poids_dans_pilier, plus_haut_est_mieux
         FROM fait_metrique WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?""", cle)
     noms = noms_piliers(met["pilier"], arch)
@@ -3974,7 +4052,8 @@ def piliers_en_camembert(cle: tuple, arch: str, ctx, cle_w: str, centre=None, co
     pil = ajuster_piliers(pil, tuple(cle))
     FV.camembert(f"{cle_w}_{_cle_texte(cle)}{'_en' if anglais() else ''}", pil, arch,
                  {p: tr(nom_pilier(p, arch)) for p in pil["pilier"]}, mesures_piliers(cle, arch), tr, centre=centre,
-                 compact=compact, extra={**_html_contexte_positionnement(ctx), **_html_qualite_frappe(cle[0])},
+                 compact=compact, extra={**_html_contexte_positionnement(ctx), **_html_qualite_frappe(cle[0]),
+                                         **_html_contexte_recuperation(tuple(cle))},
                  feux={} if ctx is None else {"positionnement": FEUX_DEFENSE.get(ctx["defense"], "")},
                  legende_feux=tr("🟢 🟠 🔴 Défense de l'équipe : clique sur positionnement défensif pour sa fiche."))
     return True
