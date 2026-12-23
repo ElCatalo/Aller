@@ -622,8 +622,8 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 .tri-style{background:#fff;border:1px solid var(--trait);border-radius:5px;padding:.35rem .6rem .45rem;margin:.1rem 0 .5rem;cursor:help;}
 .tri-style .tri-niv-lab{text-align:left;}
 .tri-style-lab2{margin-top:.35rem;}
-.tri-style-sys{font-size:.95rem;margin:.1rem 0 .15rem;}
-.tri-style-sim{font-size:.82rem;margin:.25rem 0 .1rem;}
+.tri-style-sys{font-size:.95rem;margin:.1rem 0 .15rem;display:flex;align-items:baseline;flex-wrap:wrap;gap:.2rem .6rem;}
+.tri-style-sim{font-size:.82rem;margin-left:auto;white-space:nowrap;}
 .tri-style-m{color:var(--encre-3);font-size:.78rem;}
 .tri-style-tag{display:inline-block;border:1px solid var(--encre,#111);border-radius:10px;padding:0 .45rem;margin:.1rem .25rem .1rem 0;font-size:.76rem;line-height:1.45;}
 .tri-style-lig{font-size:.8rem;line-height:1.35;}
@@ -7913,8 +7913,8 @@ def _case_style(j) -> str:
             sr = None
         if sr is not None:
             if pd.isna(sr.sim_charleroi):
-                sim = (f'<div class="tri-style-sim"><span class="tri-style-m">{tr("Similarité Charleroi")}</span> '
-                       f'<b>{tr("référence")}</b></div>')
+                sim = (f'<span class="tri-style-sim"><span class="tri-style-m">{tr("Similarité Charleroi")}</span> '
+                       f'<b>{tr("référence")}</b></span>')
             else:
                 p = float(sr.sim_charleroi)
                 titre = (tr("Style de jeu de l'équipe comparé à Charleroi (35 indicateurs Impect, niveau à 15 %) : "
@@ -7923,10 +7923,11 @@ def _case_style(j) -> str:
                          + (f"\n{tr('Différent sur')} : {sr.differe_charleroi}" if sr.differe_charleroi else "")
                          + (f"\n{tr('Quasi indiscernable de Charleroi avec ce nombre de matchs.')}"
                             if sr.bruit_relatif <= 1.2 else ""))
-                sim = (f'<div class="tri-style-sim" title="{esc(titre)}"><span class="tri-style-m">'
-                       f'{tr("Similarité Charleroi")}</span> <b style="color:{_couleur_percentile(p)}">P{p:.0f}</b></div>')
-        h.append(f'<div class="tri-niv-lab">{tr("Système · style")}</div><div class="tri-style-sys">{sys_}</div>'
-                 f'<div>{chips}</div>{sim}')
+                sim = (f'<span class="tri-style-sim" title="{esc(titre)}"><span class="tri-style-m">'
+                       f'{tr("Similarité Charleroi")}</span> <b style="color:{_couleur_percentile(p)}">P{p:.0f}</b></span>')
+        # 23/12/2026 (Alex) : similarite a droite de la formation, sur la meme ligne
+        h.append(f'<div class="tri-niv-lab">{tr("Système · style")}</div><div class="tri-style-sys"><span>{sys_}</span>{sim}</div>'
+                 f'<div>{chips}</div>')
         if eq.base_style == "entraineur actuel":
             aide.append(tr("Style de l'équipe calculé sous l'entraîneur actuel") +
                         (f" ({eq.entraineur})" if isinstance(eq.entraineur, str) else ""))
