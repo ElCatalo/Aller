@@ -2043,7 +2043,13 @@
 "Récupération projetée à Charleroi": "Projected ball winning at Charleroi",
 "Attendu : note moyenne du poste dans une équipe aussi dominante et solide (comparée à son championnat). Une équipe dominante laisse moins de ballons à récupérer.": "Expected: average rating for the position in a team as dominant and solid (compared with its league). A dominant team leaves fewer balls to win back.",
 "Projetée à Charleroi : attendu dans le contexte actuel du RSC Charleroi + {p} % de l'écart (la part qui se retrouve après un changement de club), à niveau de championnat égal.": "Projected at Charleroi: expected value in RSC Charleroi's current context + {p}% of the gap (the share that carries over after a change of club), at equal league level.",
-"Ne modifie pas la note.": "Does not change the rating."
+"Ne modifie pas la note.": "Does not change the rating.",
+"Similarité Charleroi": "Similarity to Charleroi",
+"référence": "reference",
+"Style de jeu de l'équipe comparé à Charleroi (35 indicateurs Impect, niveau à 15 %) : plus proche que {p} % des clubs couverts.": "Team playing style compared with Charleroi (35 Impect indicators, level weighted 15%): closer than {p}% of clubs covered.",
+"Proche sur": "Close on",
+"Différent sur": "Different on",
+"Quasi indiscernable de Charleroi avec ce nombre de matchs.": "Practically indistinguishable from Charleroi with this number of matches."
 },
 "f": [
 [
