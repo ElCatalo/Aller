@@ -8805,8 +8805,15 @@ def _tri_bloc_liste(arch: str, code: str, nom_cat: str, sous: str | None, df: pd
     colonnes = [c_ for c_ in _colonnes_liste(df) if c_ != "choisir"]   # 03/12/2026 : commune avec Trier en liste
     # 24/12/2026 (Alex, cas Ikanga) : ligne d'une fiche speciale en gras.
     _gras = df["position"].map(est_speciale).fillna(False).astype(bool) if "position" in df else None
-    donnees = (df.style.apply(lambda r: ["font-weight:800" if _gras.loc[r.name] else ""] * len(r), axis=1)
-               if _gras is not None and _gras.any() else df)
+    donnees = df
+    if _gras is not None and _gras.any():
+        # Un Styler impose son propre texte a chaque case (les formats de column_config ne s'appliquent plus) :
+        # memes formats que _config_colonnes_liste, 1 decimale pour les autres nombres (age, score...).
+        _fmt = {"qualite": "{:.1f}", "minutes": "{:.0f}", "percentile": "{:.0f}", "progression": "{:+.1f}",
+                "rang_mondial": "{:.0f}"}
+        _fmt.update({c_: "{:.1f}" for c_ in df.select_dtypes("float").columns if c_ not in _fmt})
+        donnees = (df.style.apply(lambda r: ["font-weight:800" if _gras.loc[r.name] else ""] * len(r), axis=1)
+                   .format({c_: f for c_, f in _fmt.items() if c_ in df.columns}, na_rep=""))
     ev = st.dataframe(
         donnees, hide_index=True, width="stretch", height=min(560, 38 + 35 * len(df)),
         key=f"tri_liste_{arch}_{code}{sk}_{version}", column_order=colonnes,
