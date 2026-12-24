@@ -72,7 +72,7 @@
 "100 % = réglage d'origine. 0 % = le niveau du club et de son championnat ne compte plus : le Score se rapproche de la performance pure. 200 % = l'écart entre gros et petits clubs est doublé.": "100% = original setting. 0% = the level of the club and its league no longer counts: the Score moves towards pure performance. 200% = the gap between big and small clubs is doubled.",
 "80 % = réglage par défaut depuis le 08/12/2026 (100 % = ancien réglage, celui de la base et des artefacts). 0 % = le niveau du club et de son championnat ne compte plus : le Score se rapproche de la performance pure. Les piliers suivent le curseur (2,5 × le poids). Au-delà de 150 %, le niveau écrase les qualités du joueur : à utiliser comme un filtre.": "80% = default setting since 08/12/2026 (100% = former setting, used by the database and the artifacts). 0% = the level of the club and its league no longer counts: the Score gets closer to pure performance. Pillars follow the slider (2.5 × the weight). Above 150%, level overwhelms the player's qualities: use it as a filter.",
 "100 % = réglage d'origine. 0 % = le niveau du club et de son championnat ne compte plus : le Score se rapproche de la performance pure. Les piliers suivent le curseur : à Score égal, leur moyenne ne dépend pas du niveau du club. Au-delà de 150 %, le niveau écrase les qualités du joueur : à utiliser comme un filtre.": "100% = original setting. 0% = the level of the club and its league no longer counts: the Score gets closer to pure performance. Pillars follow the slider: at equal Score, their average does not depend on club level. Above 150%, level overwhelms the player's qualities: use it as a filter.",
-"Revenir aux poids d'origine": "Back to original weights",
+"70 % = réglage par défaut. 100 % = poids du score V10. 0 % = l'âge ne compte plus dans le Score. 200 % = un joueur jeune est deux fois plus avantagé, un joueur âgé deux fois plus pénalisé.": "70% = default setting. 100% = V10 score weight. 0% = age no longer counts in the Score. 200% = a young player gets twice the bonus, an older player twice the penalty.", "110 % = réglage par défaut. 100 % = poids du score V10. 0 % = le niveau du club et de son championnat ne compte plus : le Score se rapproche de la performance pure. Les piliers suivent le curseur : à Score égal, leur moyenne ne dépend pas du niveau du club. Au-delà de 150 %, le niveau écrase les qualités du joueur : à utiliser comme un filtre.": "110% = default setting. 100% = V10 score weight. 0% = the level of the club and its league no longer counts: the Score gets closer to pure performance. Pillars follow the slider: at equal Score, their average does not depend on club level. Above 150%, level overwhelms the player's qualities: use it as a filter.", "Revenir aux poids par défaut": "Back to default weights", "Revenir aux poids d'origine": "Back to original weights",
 "Tous les profils": "All profiles",
 "Classer par": "Sort by",
 "**Score** : performance sur la période + niveau du club + âge (formule du score de saison). **Performance** : la performance terrain seule.": "**Score**: performance over the period + club level + age (season score formula). **Performance**: on-pitch performance only.",
@@ -2049,7 +2049,13 @@
 "Style de jeu de l'équipe comparé à Charleroi (35 indicateurs Impect, niveau à 15 %) : plus proche que {p} % des clubs couverts.": "Team playing style compared with Charleroi (35 Impect indicators, level weighted 15%): closer than {p}% of clubs covered.",
 "Proche sur": "Close on",
 "Différent sur": "Different on",
-"Quasi indiscernable de Charleroi avec ce nombre de matchs.": "Practically indistinguishable from Charleroi with this number of matches."
+"Quasi indiscernable de Charleroi avec ce nombre de matchs.": "Practically indistinguishable from Charleroi with this number of matches.",
+"fiche spéciale": "special card",
+"Fiche spéciale": "Special card",
+"FICHE SPÉCIALE": "SPECIAL CARD",
+"ailier + 10 + 9": "winger + 10 + 9",
+"plusieurs postes additionnés": "several positions combined",
+"toutes ses minutes à ces postes additionnées, notées avec la grille du poste et comparées en percentile aux joueurs de ce poste, sans faire partie de leur pool.": "all his minutes in these positions combined, rated with this position's grid and compared in percentiles with players in this position, without joining their pool."
 },
 "f": [
 [

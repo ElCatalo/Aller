@@ -980,7 +980,9 @@ def _requete(sql: str, params: tuple = (), base: str = "principale") -> pd.DataF
 POIDS_BASE = (1.0, 1.0)        # (age, niveau) tels que stockes dans la base (V10) : rien a recalculer
 # 08/12/2026 : un essai a 80 % par defaut a ete abandonne le jour meme (petits clubs trop hauts dans le Score) ;
 # la coherence fiche / Score passe par la taxe de niveau des piliers (taxe_niveau_piliers).
-POIDS_DEFAUT = (1.0, 1.0)      # (age, niveau) du reglage par defaut de l'app
+# 24/12/2026 (Alex) : 70 % / 110 % par defaut (Etude_Poids_Age_Niveau). Different de POIDS_BASE : le Score affiche
+# par defaut est donc pondere a la volee ; la base et les autres livrables restent a 100 % / 100 %.
+POIDS_DEFAUT = (0.7, 1.1)      # (age, niveau) du reglage par defaut de l'app
 
 
 def voisins_actifs() -> bool:
@@ -996,7 +998,7 @@ def cle_donnees() -> tuple:
 
 def poids_courants() -> tuple[float, float]:
     """(k_age, k_niveau) regles dans la barre laterale, pour cette session."""
-    return (st.session_state.get("poids_age", 100) / 100,
+    return (st.session_state.get("poids_age", round(POIDS_DEFAUT[0] * 100)) / 100,
             st.session_state.get("poids_niveau", round(POIDS_DEFAUT[1] * 100)) / 100)
 
 
@@ -1608,6 +1610,17 @@ POSTES_REGROUPES = {"LEFT_RIGHT_WINGER": "ailier gauche et ailier droit",
                     "ATTACKING_MIDFIELD_AS_WG": "meneur noté comme ailier",
                     "LEFT_WINGER_AS_TEN": "ailier gauche noté comme meneur",
                     "RIGHT_WINGER_AS_TEN": "ailier droit noté comme meneur"}   # 23/12/2026 (db_build)
+# 24/12/2026 (Alex, cas Ikanga) : fiches speciales (V10 FICHES_SPECIALES, fichier fiches_speciales.csv) -- toutes
+# les minutes d'un joueur a plusieurs postes, notees avec UNE grille, hors pool. Affichees en gras.
+FICHES_SPECIALES_LIB = {"SPECIALE_WG": "ailier + 10 + 9"}
+
+
+def est_speciale(position) -> bool:
+    return str(position or "").startswith("SPECIALE_")
+
+
+def lib_speciale(position) -> str:
+    return tr("fiche spéciale") + " : " + tr(FICHES_SPECIALES_LIB.get(str(position), "plusieurs postes additionnés"))
 try:
     VOISINS_DISPO = "fusion_voisins" in _colonnes("v_joueurs") and \
         "v_joueurs_sans_voisins" in set(connexion().execute(
@@ -1817,7 +1830,7 @@ SC, RG, PCT, COURT = (LECTURES[lecture][k] for k in ("col", "rang", "pct", "cour
 
 # Poids de l'age et du niveau du club dans le Score (cf. requete()). Reglage de
 # session : il vaut pour toute la plateforme tant que l'on reste connecte, et
-# revient a 100 % a la connexion suivante.
+# revient au reglage par defaut (POIDS_DEFAUT) a la connexion suivante.
 K_AGE, K_NIVEAU = poids_courants()
 POIDS_MODIFIES = (K_AGE, K_NIVEAU) != POIDS_DEFAUT
 
@@ -1831,14 +1844,14 @@ with st.sidebar.expander(":material/tune: Poids de l'âge et du niveau" + (" · 
                          expanded=POIDS_MODIFIES):
     # Valeurs posees dans la session avant la creation des curseurs (et non en
     # valeur par defaut du widget) : le bouton de retour les modifie par la session.
-    st.session_state.setdefault("poids_age", 100)
+    st.session_state.setdefault("poids_age", round(POIDS_DEFAUT[0] * 100))
     st.session_state.setdefault("poids_niveau", round(POIDS_DEFAUT[1] * 100))
     st.slider("Poids de l'âge", 0, 200, step=10, format="%d %%", key="poids_age",
-              help="100 % = réglage d'origine. 0 % = l'âge ne compte plus dans le Score. "
+              help="70 % = réglage par défaut. 100 % = poids du score V10. 0 % = l'âge ne compte plus dans le Score. "
                    "200 % = un joueur jeune est deux fois plus avantagé, un joueur âgé deux fois "
                    "plus pénalisé.")
     st.slider("Poids du niveau du club", 0, 200, step=10, format="%d %%", key="poids_niveau",
-              help="100 % = réglage d'origine. 0 % = le niveau du club et de son championnat ne compte plus : le Score se rapproche de la performance pure. Les piliers suivent le curseur : à Score égal, leur moyenne ne dépend pas du niveau du club. Au-delà de 150 %, le niveau écrase les qualités du joueur : à utiliser comme un filtre.")
+              help="110 % = réglage par défaut. 100 % = poids du score V10. 0 % = le niveau du club et de son championnat ne compte plus : le Score se rapproche de la performance pure. Les piliers suivent le curseur : à Score égal, leur moyenne ne dépend pas du niveau du club. Au-delà de 150 %, le niveau écrase les qualités du joueur : à utiliser comme un filtre.")
     _pente_age = float(PARAMS.get("age_pente", 1.6)) * K_AGE
     _plafond_age = float(PARAMS.get("age_plafond", 12)) * K_AGE
     _pente_niv = float(PARAMS.get("niveau_pente", 40)) * K_NIVEAU
@@ -1849,7 +1862,7 @@ with st.sidebar.expander(":material/tune: Poids de l'âge et du niveau" + (" · 
         f"{float(PARAMS.get('niveau_reference', 0.49)):.2f}.  \n"
         "Score, Score hors âge, rangs et percentiles sont recalculés partout, monitoring compris. "
         "La Qualité actuelle ne change pas : sa traduction au niveau JPL est mesurée, pas réglée.")
-    st.button("Revenir aux poids d'origine", on_click=_poids_origine, disabled=not POIDS_MODIFIES,
+    st.button("Revenir aux poids par défaut", on_click=_poids_origine, disabled=not POIDS_MODIFIES,
               width="stretch")
 
 
@@ -4852,6 +4865,7 @@ HEATMAP_POSTES_FICHE = {
     "WINGER_ATTACKING_MIDFIELD": ("LEFT_WINGER", "RIGHT_WINGER", "ATTACKING_MIDFIELD"),
     "ATTACKING_MIDFIELD_AS_WG": ("ATTACKING_MIDFIELD",),          # 23/12/2026 : 10 note comme ailier
     "LEFT_WINGER_AS_TEN": ("LEFT_WINGER",), "RIGHT_WINGER_AS_TEN": ("RIGHT_WINGER",),   # ailier note comme 10
+    "SPECIALE_WG": ("LEFT_WINGER", "RIGHT_WINGER", "ATTACKING_MIDFIELD", "CENTER_FORWARD"),   # 24/12/2026 (Ikanga)
 }
 HEATMAP_REPLI_POSTE = {"ATTACKING_MIDFIELD": "DEFENSE_CENTRAL_MIDFIELD"}
 
@@ -6287,14 +6301,19 @@ def carte_joueur(j, extra=None) -> None:
 
     # En-tete de fiche : identifiant du poste en micro-titre, nom en grand,
     # rayures, puis la ligne de contexte -- meme grammaire que les classements.
-    st.markdown(f"#### Fiche joueur · {arch}")
+    st.markdown(f"#### Fiche joueur · {arch}" + (" · " + tr("FICHE SPÉCIALE") if est_speciale(j.position) else ""))
     with st.container(horizontal=True, vertical_alignment="center", gap="medium"):
         st.markdown(f"## {j.nom}", width="content")
         if (_drap := html_drapeaux(j.playerId, grand=True)):        # 13/12/2026 : nationalites
             st.markdown(_drap, unsafe_allow_html=True, width="content")
         bouton_comparer(*cle, j.nom, key=f"fiche_{_cle_texte(cle)}", libelle=":material/compare_arrows: Comparer")
         choix_presentation("fiche")
-    if j.position in ("LEFT_WINGER_AS_TEN", "RIGHT_WINGER_AS_TEN"):   # 23/12/2026 (Alex) : ailier note comme 10
+    if est_speciale(j.position):                            # 24/12/2026 (Alex, cas Ikanga)
+        st.markdown(":material/star: **" + tr("Fiche spéciale") + f" ({tr(FICHES_SPECIALES_LIB.get(j.position, ''))})"
+                    + " : " + tr("toutes ses minutes à ces postes additionnées, notées avec la grille du poste et "
+                                 "comparées en percentile aux joueurs de ce poste, sans faire partie de leur pool.")
+                    + "**")
+    elif j.position in ("LEFT_WINGER_AS_TEN", "RIGHT_WINGER_AS_TEN"):   # 23/12/2026 (Alex) : ailier note comme 10
         st.caption(":material/swap_horiz: Fiche d'ailier notée avec la grille des meneurs (10) : mêmes minutes et "
                    "mêmes données que sa fiche d'ailier. Classée parmi les 10 sans faire partie de leur pool.")
     elif j.position == "ATTACKING_MIDFIELD_AS_WG":         # 23/12/2026 (Alex) : 10 note comme ailier
@@ -7539,9 +7558,11 @@ def tri_enrichir(player_ids: tuple, arch: str) -> pd.DataFrame:
     choisie = ("CASE WHEN " + " OR ".join(
         f"(playerId = {p} AND position = '{f}' AND archetype = '{a}')" for p, (f, a) in fiches.items())
         + " THEN 0 ELSE 1 END, " if fiches else "")
+    # 24/12/2026 (Alex, cas Ikanga) : la fiche speciale du poste de la liste passe avant toutes les autres.
+    speciale = f"CASE WHEN starts_with(position, 'SPECIALE_') AND archetype = '{arch}' THEN 0 ELSE 1 END, "
     return requete(f"""SELECT {CHAMPS} FROM v_joueurs WHERE playerId IN ({','.join('?' * len(player_ids))})
         QUALIFY row_number() OVER (PARTITION BY playerId ORDER BY {FIN_SAISON_SQL} DESC,
-                                   {choisie}{rang}, score DESC NULLS LAST, minutes_jouees DESC) = 1""",
+                                   {speciale}{choisie}{rang}, score DESC NULLS LAST, minutes_jouees DESC) = 1""",
                    tuple(int(p) for p in player_ids))
 
 
@@ -7981,6 +8002,8 @@ def fiche_resume(j, ctx: str, m=None) -> None:
             if pd.notna(j.pays):
                 lieu += f" ({j.pays}" + (f", D{int(j.niveau)})" if pd.notna(j.niveau) else ")")
             ligne_lieu(j, f"{lieu} · {j.saison} · {j.poste} · archétype {arch}")   # 13/12/2026 : blason
+            if est_speciale(j.position):                       # 24/12/2026 (Alex, cas Ikanga)
+                st.markdown(f":material/star: **{lib_speciale(j.position).upper()}**")
         # Les trois cases de tete, un cran plus grandes que les autres (CSS st-key-tri_tete_).
         tete = [(t2, f"{COURT} saison", n_(j.score),
                  f"rang {int(j.rang_mondial)}" if pd.notna(j.rang_mondial) else None, LECTURES[lecture]["aide"]),
@@ -8768,6 +8791,8 @@ def _tri_bloc_liste(arch: str, code: str, nom_cat: str, sous: str | None, df: pd
     df["evalue"] = np.where(df["archetype_courant"].isna(), tr("absent du build"),
                             np.where(df["archetype_courant"] == arch, "",
                                      tr("évalué en") + " " + df["archetype_courant"].fillna("").astype(str)))
+    _spec = df["position"].map(est_speciale) if "position" in df else pd.Series(False, index=df.index)
+    df.loc[_spec, "evalue"] = df.loc[_spec, "position"].map(lib_speciale)   # 24/12/2026 : fiche speciale
     df["origine"] = df["source"].map({"excel": "Screening", "app": tr("Plateforme")}).fillna("")
     df["classe_le"] = pd.to_datetime(df["modifie_le"], errors="coerce")
     df["note"] = df["note"].fillna("")
@@ -8778,8 +8803,12 @@ def _tri_bloc_liste(arch: str, code: str, nom_cat: str, sous: str | None, df: pd
     # Σ feux retire de l'affichage (Alex, 25/11) : il reste dans le filtre et l'export.
     df = ajouter_sim_ref(df, arch)   # 09/12/2026 : Sim. <reference du poste> (SIM_REF)
     colonnes = [c_ for c_ in _colonnes_liste(df) if c_ != "choisir"]   # 03/12/2026 : commune avec Trier en liste
+    # 24/12/2026 (Alex, cas Ikanga) : ligne d'une fiche speciale en gras.
+    _gras = df["position"].map(est_speciale).fillna(False).astype(bool) if "position" in df else None
+    donnees = (df.style.apply(lambda r: ["font-weight:800" if _gras.loc[r.name] else ""] * len(r), axis=1)
+               if _gras is not None and _gras.any() else df)
     ev = st.dataframe(
-        df, hide_index=True, width="stretch", height=min(560, 38 + 35 * len(df)),
+        donnees, hide_index=True, width="stretch", height=min(560, 38 + 35 * len(df)),
         key=f"tri_liste_{arch}_{code}{sk}_{version}", column_order=colonnes,
         column_config=_config_colonnes_liste(), on_select="rerun", selection_mode=["multi-row", "single-cell"])
     # Feux : clic sur une case -> barre de saisie ; enregistres tout de suite, pour tous les comptes.
