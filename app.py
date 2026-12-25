@@ -696,7 +696,7 @@ _ENCRE, _PAPIER_G, _TRAIT_G, _GRIS = "#0C0C0D", "rgba(0,0,0,0)", "#E2E2DD", "#71
 # Serie categorielle en degrade de gris : lisible en noir et blanc, et
 # differenciable a l'impression (une comparaison de 5 joueurs reste lisible).
 SEQUENCE_RCSC = ["#0C0C0D", "#6B6E73", "#A8ABAF", "#3A3C40", "#8E9195"]
-pio.templates["rcsc"] = go.layout.Template(layout=dict(
+_THEME_RCSC = lambda: go.layout.Template(layout=dict(   # noqa: E731  (25/12/2026 : pose une seule fois)
     font=dict(family="Inter, -apple-system, Segoe UI, sans-serif", size=12, color=_ENCRE),
     paper_bgcolor=_PAPIER_G, plot_bgcolor=_PAPIER_G,
     colorway=SEQUENCE_RCSC,
@@ -711,7 +711,9 @@ pio.templates["rcsc"] = go.layout.Template(layout=dict(
     title=dict(font=dict(family="Inter, sans-serif", size=13, color=_ENCRE)),
     margin=dict(t=18, b=8, l=8, r=8),
 ))
-pio.templates.default = "plotly_white+rcsc"
+if "rcsc" not in pio.templates or pio.templates.default != "plotly_white+rcsc":
+    pio.templates["rcsc"] = _THEME_RCSC()
+    pio.templates.default = "plotly_white+rcsc"
 px.defaults.color_discrete_sequence = SEQUENCE_RCSC
 
 
@@ -1243,10 +1245,29 @@ _MOTS_SQL = {"where", "left", "right", "inner", "cross", "join", "order", "group
              "using", "on", "qualify", "union"}
 
 
-def sql_pondere(sql: str, ka: float, kn: float) -> str:
+@st.cache_data(show_spinner=False)
+def _vues_ponderees(ka: float, kn: float) -> frozenset:
+    """25/12/2026 : tables dont le Score a ce reglage est deja calcule dans la base publiee (decoupe_base.accelerer).
+    L'empreinte est celle du SQL de _table_ponderee : un autre reglage ou un autre calcul ne correspond pas."""
+    try:
+        pre = dict(_requete_directe("SELECT nom, empreinte FROM pre_ponderation").itertuples(index=False))
+    except duckdb.Error:                       # base locale, ou publiee avant le 25/12 : calcul a la volee
+        return frozenset()
+    return frozenset(t for t, e in pre.items()
+                     if hashlib.sha1(_table_ponderee(t, ka, kn).encode("utf-8")).hexdigest() == e)
+
+
+def sql_pondere(sql: str, ka: float, kn: float, jeunes: bool = False) -> str:
+    prets = frozenset() if jeunes else _vues_ponderees(ka, kn)
+    # meme regle que sql_sans_voisins, appliquee ici parce que ses rangs dependent des lignes gardees
+    sv = ("_sv" if globals().get("VOISINS_DISPO") and not voisins_actifs() and not _LECTURE_JOUEUR.search(sql) else "")
+
     def remplace(m: re.Match) -> str:
         mot, table, suite = m.group(1), m.group(2), m.group(3) or ""
-        sous = _table_ponderee(table.lower(), ka, kn)
+        if table.lower() in prets:
+            sous = table.lower() + "_defaut" + (sv if table.lower() == "v_joueurs" else "")
+        else:
+            sous = _table_ponderee(table.lower(), ka, kn)
         if suite.strip() and suite.strip().lower() not in _MOTS_SQL:
             return f"{mot} {sous}{suite}"                      # alias deja ecrit dans la requete
         return f"{mot} {sous} AS {table.split('.')[-1]}{suite}"
@@ -1284,7 +1305,7 @@ def requete(sql: str, params: tuple = (), memoire: bool = True) -> pd.DataFrame:
     """memoire=False : reponse volumineuse dont l'appelant garde deja le resultat en cache."""
     poids = poids_courants()
     if poids != POIDS_BASE:
-        sql = sql_pondere(sql, *poids)
+        sql = sql_pondere(sql, *poids, jeunes=BASE_JEUNES and JEUNES_DB is not None)
     # Apres la ponderation : ses rangs recalcules portent alors sur la vue filtree.
     if globals().get("VOISINS_DISPO") and not voisins_actifs():
         sql = sql_sans_voisins(sql)
@@ -1593,6 +1614,13 @@ def detail_pilier(cle: tuple, arch, choix, ctx=None) -> None:
     st.caption("Centile : rang dans le pool de référence du poste (plateforme V10), 100 = meilleur, "
                "déjà inversé quand une valeur basse est meilleure. Valeur brute : saison, par 90 min ou ratio, comme Impect. "
                "Les ratios « minutes de jeu par … » sont en minutes : plus bas = mieux (ex. 235 = 1 xG toutes les 235 min, soit 0,38 xG par 90).")
+    dec = decompositions(cle, arch, met["metrique"].unique())       # 25/12/2026 : composition des scores Impect du pilier
+    if dec:
+        with st.expander("Composition des scores de ce pilier", icon=":material/account_tree:"):
+            for r in met.sort_values("poids_dans_pilier", ascending=False).itertuples():
+                if r.metrique in dec:
+                    FV.bloc_decomposition(r.metrique if anglais() else _LIB_METRIQUES.get(r.metrique, r.metrique),
+                                          dec[r.metrique], tr, r.valeur_brute)
 
 
 def noms_piliers(serie: pd.Series, archetypes=None) -> pd.Series:
@@ -3973,6 +4001,41 @@ def _refs_metriques(arch: str) -> dict:
     return {m: list(zip(g["playerId"], g["nom"], g["valeur_brute"])) for m, g in v.groupby("metrique")}
 
 
+# 25/12/2026 (Alex) : composition des scores Impect (clic sur la metrique). Donnees privees decomposition_*.parquet, construites
+# par decomposition_scores.py ; AFFICHAGE SEUL, n'entre pas dans la note.
+DECOMP_F, DECOMP_REP_F = _DATA / "decomposition_scores.parquet", _DATA / "decomposition_reperes.parquet"
+_CORRIGES = {f"{x}_PASS_SCORE_CORR": f"{x}_PASS_SCORE" for x in ("LOW", "DIAGONAL", "CHIPPED")}
+_AILES, _AXES = ["LEFT_WINGER", "RIGHT_WINGER"], ["ATTACKING_MIDFIELD", "CENTER_FORWARD"]
+_POSTES_IMPECT = {"DEFENSE_CENTRAL_MIDFIELD": ["DEFENSE_MIDFIELD", "CENTRAL_MIDFIELD"], "LEFT_RIGHT_WINGER": _AILES,
+                  "LEFT_RIGHT_WINGBACK_DEFENDER": ["LEFT_WINGBACK_DEFENDER", "RIGHT_WINGBACK_DEFENDER"],
+                  "ATTACKING_MIDFIELD_CENTER_FORWARD": _AXES, "WINGER_ATTACKING_MIDFIELD": _AILES + _AXES[:1],
+                  "ATTACKING_MIDFIELD_AS_WG": _AXES[:1], "LEFT_WINGER_AS_TEN": _AILES[:1], "RIGHT_WINGER_AS_TEN": _AILES[1:],
+                  "SPECIALE_WG": _AILES + _AXES}
+
+
+@st.cache_resource(show_spinner=False)
+def _decomp_reperes(_mtime: float) -> dict:
+    return {k: g for k, g in pd.read_parquet(DECOMP_REP_F).groupby(["archetype", "score"])}
+
+
+def decompositions(cle: tuple, arch: str, metriques) -> dict:
+    """metrique -> composition du score Impect de la saison (fiche_visuelle.decomposer). Vide si donnees absentes."""
+    if FV is None or not hasattr(FV, "decomposer") or not (DECOMP_F.exists() and DECOMP_REP_F.exists()):
+        return {}
+    try:
+        rep = _decomp_reperes(DECOMP_REP_F.stat().st_mtime)
+        utiles = {m: rep[(arch, _CORRIGES.get(m, m))] for m in metriques if (arch, _CORRIGES.get(m, m)) in rep}
+        if not utiles:
+            return {}
+        v = requete("SELECT * FROM read_parquet(?) WHERE playerId=? AND squadId=? AND iterationId=?",
+                    (str(DECOMP_F), int(cle[0]), int(cle[1]), int(cle[2])))
+        v = v[v["position"].isin(_POSTES_IMPECT.get(str(cle[3]), [str(cle[3])]))]
+        d = {m: FV.decomposer(v, r, anglais()) for m, r in utiles.items()}
+        return {m: x for m, x in d.items() if x}
+    except Exception:                                           # noqa: BLE001 -- la fiche reste lisible sans ce detail
+        return {}
+
+
 def mesures_piliers(cle: tuple, arch: str) -> dict:
     """pilier (nom technique) -> ses metriques, pretes pour fiche_visuelle.bande."""
     from statistics import NormalDist
@@ -3980,7 +4043,7 @@ def mesures_piliers(cle: tuple, arch: str) -> dict:
     met = requete("""SELECT metrique, pilier, valeur_brute, z, poids_dans_pilier, plus_haut_est_mieux
         FROM fait_metrique WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?
         ORDER BY poids_dans_pilier DESC""", cle)
-    refs, out = _refs_metriques(arch), {}
+    refs, out, dec = _refs_metriques(arch), {}, decompositions(cle, arch, met["metrique"].unique())
     for p, g in met.groupby("pilier", sort=False):
         tot = g["poids_dans_pilier"].sum() or 1
         out[p] = [dict(libelle=r.metrique if anglais() else _LIB_METRIQUES.get(r.metrique, r.metrique),
@@ -3989,7 +4052,8 @@ def mesures_piliers(cle: tuple, arch: str) -> dict:
                        aide=f"{r.poids_dans_pilier / tot * 100:.0f} % " + tr("du pilier") + ". "
                             + tr("Plus haut = mieux." if r.plus_haut_est_mieux else "Plus bas = mieux : l'échelle est retournée, "
                                  "la droite reste le bon côté."),
-                       reperes=[(n, v) for pid, n, v in refs.get(r.metrique, []) if int(pid) != cle[0]])
+                       reperes=[(n, v) for pid, n, v in refs.get(r.metrique, []) if int(pid) != cle[0]],
+                       dec=dec.get(r.metrique))
                   for r in g.itertuples() if pd.notna(r.valeur_brute)]
     return out
 
@@ -5278,9 +5342,10 @@ def _sim_distances(d: dict, i: int) -> dict[str, np.ndarray]:
 # chaque appel) et 6 h au lieu de 10 min (tous les caches sont vides quand la base change). Le
 # resultat n'est jamais modifie par les appelants (profils_similaires travaille sur des copies).
 @st.cache_resource(ttl=6 * 3600, max_entries=24, show_spinner=False)
-def donnees_similarite(arch: str, poids: tuple = POIDS_DEFAUT) -> dict:
+def _donnees_similarite_sans_zone(arch: str, poids: tuple = POIDS_DEFAUT) -> dict:
     """Tout ce qu'il faut pour comparer les joueurs d'un poste, en tableaux
-    alignes sur la meme liste de joueurs. poids : cle de cache seulement."""
+    alignes sur la meme liste de joueurs. poids : cle de cache seulement.
+    25/12/2026 : sans les cartes de zone, ajoutees par donnees_similarite."""
     avec_pression = pression_dispo()
     avec_pivot = arch == "NINE" and pivot_dispo()
     champs_p = (""", v.pct_part_prog_fp, v.pct_reussite_fp_vs_attendu_100, v.pct_bypassed_vs_attendu_p90,
@@ -5339,8 +5404,6 @@ def donnees_similarite(arch: str, poids: tuple = POIDS_DEFAUT) -> dict:
         a_piliers = np.isfinite(calc[:, :-1]).any(axis=1)  # sans aucun pilier : reste non comparable
         calc[:, -1] = np.where(np.isnan(pv) & a_piliers, 50.0, pv)
         d["piliers_calcul"] = calc
-    if arch in SIM_POIDS_ZONE:
-        d["zone"] = _cartes_zone(j)
     # Echelle de chaque bloc : distance mediane a 40 joueurs de reference tires au
     # hasard (graine fixe : memes echelles d'un affichage a l'autre).
     tirage = np.random.default_rng(7).choice(len(j), size=min(40, len(j)), replace=False)
@@ -5354,6 +5417,24 @@ def donnees_similarite(arch: str, poids: tuple = POIDS_DEFAUT) -> dict:
         v = v[~np.isnan(v) & (v > 0)]
         d["echelles"][b] = float(np.median(v)) if len(v) else np.nan
     return d
+
+
+@st.cache_resource(ttl=6 * 3600, max_entries=24, show_spinner=False)
+def donnees_similarite(arch: str, poids: tuple = POIDS_DEFAUT) -> dict:
+    """Donnees de similarite completes : les precedentes + cartes de zone et leur echelle (memes 40 joueurs)."""
+    d = _donnees_similarite_sans_zone(arch, poids)
+    if arch not in SIM_POIDS_ZONE:
+        return d
+    n = len(d["joueurs"])
+    Z = _cartes_zone(d["joueurs"])
+    tirage = np.random.default_rng(7).choice(n, size=min(40, n), replace=False)
+    v = [np.sqrt(0.5 * ((Z - Z[int(i)]) ** 2).sum(axis=1)) for i in tirage]
+    ech = np.nan
+    if v:
+        v = np.concatenate(v)
+        v = v[~np.isnan(v) & (v > 0)]
+        ech = float(np.median(v)) if len(v) else np.nan
+    return {**d, "zone": Z, "echelles": {**d["echelles"], "zone": ech}}
 
 
 def _pct_similarite(sim: pd.Series, minutes: pd.Series) -> np.ndarray:
@@ -5370,12 +5451,14 @@ def _pct_similarite(sim: pd.Series, minutes: pd.Series) -> np.ndarray:
 
 
 def profils_similaires(cle: tuple, poids: tuple = POIDS_DEFAUT, mode_piliers: str = SIM_MODES[0],
-                       club_dans_sim: bool = True, zone: bool = False) -> tuple[pd.DataFrame, dict]:
+                       club_dans_sim: bool = True, zone: bool = False,
+                       cartes: bool = True) -> tuple[pd.DataFrame, dict]:
     """Toutes les saisons des joueurs du meme poste (sans dedoublonner : les
     filtres de la fiche passent d'abord), avec leur similarite au joueur de la
     fiche. cle : (playerId, squadId, iterationId, position, archetype).
     Renvoie aussi {'qualites': [(pilier, percentile)] x 3, 'niveau_club': ...}."""
-    d = donnees_similarite(cle[4], poids)
+    # cartes=False (sim_reference) : meme similarite, sans charger les cartes de zone
+    d = (donnees_similarite if cartes or zone else _donnees_similarite_sans_zone)(cle[4], poids)
     j = d["joueurs"]
     moi = np.flatnonzero((j["playerId"] == cle[0]) & (j["squadId"] == cle[1])
                          & (j["iterationId"] == cle[2]) & (j["position"] == cle[3]))
@@ -5646,7 +5729,7 @@ def section_similaires(j, cle: tuple) -> None:
              "Elle dit que deux joueurs se ressemblent, pas que l'un vaut l'autre. "
              ":material/touch_app: Coche une ligne pour voir sa fiche résumé, poser ses feux et l'envoyer dans une "
              "liste ; « Afficher plus » sous le tableau pour descendre plus loin."]
-    if arch == "NINE" and SIM_PIVOT in donnees_similarite(arch, cle_donnees())["noms_piliers"]:
+    if arch == "NINE" and SIM_PIVOT in _donnees_similarite_sans_zone(arch, cle_donnees())["noms_piliers"]:
         notes.append("**Pivot aérien** : compté comme un pilier de plus. Non mesuré avant 25/26 : "
                      "il compte alors comme moyen (percentile 50).")
     if moi_fiab < 1:
@@ -5725,7 +5808,7 @@ def sim_reference(arch: str, pid_ref: int, poids: tuple = POIDS_DEFAUT) -> tuple
     ref = (assez.sort_values(["fin", "minutes"], ascending=False) if not assez.empty
            else r.sort_values("minutes", ascending=False)).iloc[0]
     sim, _ = profils_similaires((int(ref.playerId), int(ref.squadId), int(ref.iterationId), ref.position, arch),
-                                poids, SIM_MODES[0], club_dans_sim=False)
+                                poids, SIM_MODES[0], club_dans_sim=False, cartes=False)
     if sim.empty:
         return pd.DataFrame(), str(ref.saison)
     out = sim[SIM_CLE + ["saison", "minutes", "similarite"]].rename(columns={"similarite": "sim_ref"})

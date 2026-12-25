@@ -183,6 +183,27 @@ CSS = """
 .fv .leg .tg{font-size:8px;vertical-align:1px}
 .fv .etroit .bd{grid-template-columns:1fr 62px 44px}
 .fv .etroit .bd .sv{grid-column:1/-1;order:5}
+.fv details.dec>summary{list-style:none;cursor:pointer}
+.fv details.dec>summary::-webkit-details-marker{display:none}
+.fv details.dec>summary:hover .bd{background:#F2F2EE}
+.fv .dec .ou{display:block;white-space:nowrap;color:#71757B;font-size:11px;text-decoration:underline;text-underline-offset:2px}
+.fv .dec .ou::after{content:" ▾"}
+.fv .dec[open] .ou::after{content:" ▴"}
+.fv .dc{border-left:3px solid #0C0C0D;background:#F7F7F3;padding:8px 11px;margin:0 0 10px;font-size:12.5px}
+.fv .dc p{margin:0 0 6px;font-size:12.5px}
+.fv .dc .nt{margin:8px 0 6px;font-size:12.5px}
+.fv .dc .sous{font-size:11.5px;margin:0}
+.fv .dl{display:grid;grid-template-columns:minmax(110px,1fr) 52px 62px 46px minmax(96px,30%);gap:8px;align-items:center;padding:3px 0;border-top:1px solid #E2E2DD}
+.fv .dl>span:not(:first-child):not(.ef){text-align:right}
+.fv .dl.dt{border-top:0;color:#71757B;font-size:11px;align-items:end}
+.fv .dl .ef{display:flex;align-items:center;gap:6px}
+.fv .dl .dv{position:relative;flex:1;height:9px;background:linear-gradient(#C9C9C2,#C9C9C2) center/1px 100% no-repeat}
+.fv .dl .dv i{position:absolute;top:0;height:100%;border-radius:1px}
+.fv .dl small{width:44px;text-align:right;font-size:11px}
+.fv .etroit .dl{grid-template-columns:minmax(90px,1fr) 46px 40px 104px;gap:6px}
+.fv .etroit .dl .mp{display:none}
+.fv .dc{container-type:inline-size}
+@container (max-width:420px){.fv .dl{grid-template-columns:minmax(90px,1fr) 46px 40px 104px;gap:6px}.fv .dl .mp{display:none}}
 """
 
 # ---------------------------------------------------------------- bandes de distribution
@@ -260,9 +281,83 @@ def bande(m: dict, tr) -> str:
     ok = m["pct"] is not None and not pd.isna(m["pct"])
     p = f"P{m['pct']:.0f}" if ok else "–"
     info = f"{tr('Mieux que' if not m.get('neutre') else 'Plus élevé que')} {m['pct']:.0f} % {tr(m.get('population') or 'des joueurs du poste')}" if ok else ""
-    return (f'<div class="bd"><div>{_h(m["libelle"])}{aide}</div><div class="v">{_h(fmt(m["valeur"]))}{note}</div>'
+    ouvrir = f'<span class="ou">{_h(tr("composition du score"))}</span>' if m.get("dec") else ""
+    ligne = (f'<div class="bd"><div>{_h(m["libelle"])}{aide}{ouvrir}</div><div class="v">{_h(fmt(m["valeur"]))}{note}</div>'
             f'<div class="sv">{sv}</div><div><span class="p" title="{_h(info)}" style="background:'
             f'{coul}">{p}</span></div></div>')
+    if not m.get("dec"):
+        return ligne
+    return f'<details class="dec"><summary>{ligne}</summary>{html_decomposition(m["dec"], tr, m["valeur"])}</details>'
+
+
+# ---------------------------------------------------------------- composition d'un score (25/12/2026)
+# Aucune formule ici (depot public) : colonnes a lire, moyennes et poids viennent des fichiers prives decomposition_*.parquet,
+# construits par decomposition_scores.py. Chaque ligne vaut p x a x b x c ; l'ecart au joueur moyen est partage entre a, b et c.
+def decomposer(vals: pd.DataFrame, rep: pd.DataFrame, anglais: bool = False) -> dict | None:
+    """vals : lignes joueur x poste Impect d'une fiche (totaux) ; rep : lignes du score pour ce poste."""
+    if vals is None or vals.empty or rep is None or rep.empty:
+        return None
+    ms = vals["matchShare"].to_numpy(float)
+    w = ms / ms.sum()
+    lire = lambda c: vals[c].to_numpy(float) if "|" in c else vals[c].to_numpy(float) / ms    # noqa: E731
+    total, reste, out = 0.0, {"b": 0.0, "c": 0.0}, []
+    for r in rep.sort_values("role").to_dict("records"):         # « a » : ingredients, puis « b » (volume) et « c » (contexte)
+        cols = [lire(c) for c in r["col_v"].split("+")] if r["col_v"] else []
+        if r["unite"] == "%":
+            n, d = float(w @ cols[0]), float(w @ (cols[0] + cols[1]))
+            valeur = 100 * n / d if d > 0 else float("nan")
+        else:
+            valeur = float(w @ sum(cols)) if cols else float("nan")
+        if r["role"] != "a":
+            ecart = reste[r["role"]]
+        else:
+            a, b, c = (lire(r[k]) if r[k] else np.ones(len(ms)) for k in ("col_a", "col_b", "col_c"))
+            a0, b0, c0 = r["a"], r["b"], r["c"]
+            ecart = float(w @ (r["p"] * (a - a0) * (b * c + b0 * c0) / 2))
+            reste["b"] += float(w @ (r["p"] * (a + a0) / 2 * (b - b0) * (c + c0) / 2))
+            reste["c"] += float(w @ (r["p"] * (a + a0) / 2 * (c - c0) * (b + b0) / 2))
+            total += float(w @ (r["p"] * a * b * c))
+        out.append(dict(nom=r["nom_en"] if anglais else r["nom"], valeur=valeur, unite=r["unite"], moyenne=r["valeur"],
+                        poids=r["poids"], ecart=ecart, contexte=r["role"] == "c"))
+    r0 = rep.iloc[0]
+    return dict(score=total, moyenne=total - sum(x["ecart"] for x in out), indicatif=bool(r0["indicatif"]),
+                note=r0["note_en"] if anglais else r0["note"], lignes=sorted(out, key=lambda x: (x["contexte"], -x["poids"])))
+
+
+def html_decomposition(dec: dict, tr, notee=None) -> str:
+    """Tableau : valeur du joueur, moyenne du poste, poids, effet sur son score (barre verte ou rouge)."""
+    def signe(v) -> str:
+        return "0" if abs(v) < 5e-4 else f"{v:+.3f}".replace("-", "−")
+
+    f = lambda v, u: "–" if pd.isna(v) else f"{v:.0f} %" if u == "%" else nombre(v)            # noqa: E731
+    borne = max([abs(x["ecart"]) for x in dec["lignes"]] + [1e-9])
+    h = (f'<div class="dl dt"><span>{_h(tr("Ingrédient"))}</span><span>{_h(tr("Lui"))}</span><span class="mp">{_h(tr("Moyenne du poste"))}</span>'
+         f'<span>{_h(tr("Poids"))}</span><span class="ef">{_h(tr("Effet sur son score"))}</span></div>')
+    for x in dec["lignes"]:
+        e, l = x["ecart"], 50 * abs(x["ecart"]) / borne
+        barre = (f'<i style="width:{l:.1f}%;{"left:50%" if e >= 0 else f"left:{50 - l:.1f}%"};'
+                 f'background:{"#1E8449" if e >= 0 else "#C0392B"}"></i>') if abs(e) >= 5e-4 else ""
+        p = round(x["poids"])
+        h += (f'<div class="dl"><span>{_h(x["nom"])}</span><span><b>{_h(f(x["valeur"], x["unite"]))}</b></span>'
+              f'<span class="mp">{_h(f(x["moyenne"], x["unite"]))}</span><span>{p if p > 0 else 0} %</span>'
+              f'<span class="ef"><span class="dv">{barre}</span><small>{_h(signe(e))}</small></span></div>')
+    e = dec["score"] - dec["moyenne"]
+    t = (f'<p><b>{_h(tr("Score de la saison"))} : {dec["score"]:.3f}</b> · {_h(tr("joueur moyen du poste"))} {dec["moyenne"]:.3f} '
+         f'({_h(signe(e))})</p>{h}')
+    if dec["note"]:
+        t += f'<p class="nt">{_h(dec["note"])}</p>'
+    aide = tr("Valeurs par 90 min. Poids : part de l’ingrédient dans les écarts entre joueurs du poste (total 100 %). "
+              "Effet : ce qu’il ajoute ou retire à son score par rapport au joueur moyen du poste.")
+    if notee is not None and not pd.isna(notee):
+        aide += " " + tr("La note utilise la moyenne match par match, ajustée à l’adversaire") + f" ({nombre(notee)})."
+    if dec["indicatif"]:
+        aide += " " + tr("Pour les passes et les centres, elle peut s’écarter du score de saison : lecture indicative.")
+    return f'<div class="dc">{t}<p class="sous">{_h(aide)}</p></div>'
+
+
+def bloc_decomposition(titre: str, dec: dict, tr, notee=None) -> None:
+    """Fiche classique : meme tableau, sous le tableau des metriques du pilier."""
+    st.html(f'<style>{CSS}</style><div class="fv"><b>{_h(titre)}</b>{html_decomposition(dec, tr, notee)}</div>')
 
 
 def forts_faibles(mesures: list[dict], tr) -> str:
