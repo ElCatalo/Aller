@@ -2157,7 +2157,14 @@
 "Écart avec la saison passée": "Change since last season",
 "Ce qu'il fait en ce moment, pas ce qu'il va faire : une hausse ne se prolonge presque jamais telle quelle. Moins il a joué, plus les écarts sont ramenés vers zéro.": "What he is doing now, not what he will do: a rise almost never carries on as is. The less he has played, the more the gaps are pulled towards zero.",
 "Performance de cette saison moins celle de la saison passée au même poste, niveau du club et âge pris en compte, ramenée vers zéro s'il a peu joué. Information, pas un critère.": "This season's performance minus last season's in the same position, club level and age taken into account, pulled towards zero if he has played little. Information, not a criterion.",
-"Évolution estimée (points de niveau) entre ses derniers matchs et le reste de la saison, dès 675 min. Moins il a joué, plus elle est ramenée vers zéro. Au-delà de ±3 = changement notable. Courbe dans la fiche.": "Estimated change (level points) between his last matches and the rest of the season, from 675 min. The less he has played, the more it is pulled towards zero. Beyond ±3 = notable change. Curve in the profile."
+"Évolution estimée (points de niveau) entre ses derniers matchs et le reste de la saison, dès 675 min. Moins il a joué, plus elle est ramenée vers zéro. Au-delà de ±3 = changement notable. Courbe dans la fiche.": "Estimated change (level points) between his last matches and the rest of the season, from 675 min. The less he has played, the more it is pulled towards zero. Beyond ±3 = notable change. Curve in the profile.",
+"Portée surtout par": "Mostly driven by",
+"La moins pénalisante :": "Least costly:",
+"Une seule saison cotée.": "Only one rated season.",
+"joueur moyen": "average player",
+"ses performances": "his performances",
+"niveau de ses clubs": "level of his clubs",
+"Poids : plus la saison est récente et jouée, plus elle compte. Peu de minutes en tout : performances ramenées vers la moyenne. Niveau de Charleroi :": "Weight: the more recent and played the season, the more it counts. Few minutes overall: performances pulled towards the average. Charleroi level:"
 },
 "f": [
 [

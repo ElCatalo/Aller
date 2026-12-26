@@ -8319,16 +8319,66 @@ def ajouter_cote(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def detail_cote(r) -> str:
+    """D'ou vient la cote : une ligne par saison, points gagnes ou perdus par rapport a un joueur moyen (1 500).
+    points = 1000 + 10 x cote + 1000 x (niveau - 0,5) ; cote = 50,03 + gain x somme(poids x (performance - 50,03))."""
+    import html as _h
+    if "gain" not in r.index or pd.isna(r.get("gain")):          # fichier d'avant le 26/12 au soir
+        return ""
+    mu, ref = 50.0254, _refs_niveau()[0]                          # cote_saisons.MU, niveau de Charleroi
+    signe = lambda v: f"{v:+,.0f}".replace(",", " ")              # noqa: E731
+    ton = lambda v, s: "#1B7F3B" if v > s else "#C62828" if v < -s else "#757575"      # noqa: E731
+    lignes, vues, qual, niveau = "", [], 0.0, 0.0
+    for i in range(3):
+        nom = r[f"saison_{i}"]
+        if pd.isna(r[f"perf_{i}"]):
+            lignes += f"<tr class='v'><td>{nom}<br><i>{tr('pas évalué')}</i></td><td>—</td><td>—</td><td>—</td><td>—</td></tr>"
+            continue
+        p_, n_v = r[f"part_{i}"], r[f"niv_{i}"]
+        q, n = 10 * r.gain * p_ * (r[f"perf_{i}"] - mu), 1000 * p_ * (n_v - .5)
+        qual, niveau = qual + q, niveau + n
+        vues.append((q + n, nom))
+        club = _h.escape(str(r[f"club_{i}"])) + (f" +{int(r[f'autres_{i}'])}" if r[f"autres_{i}"] > 0 else "")
+        minutes = f"{r[f'min_{i}']:,.0f}".replace(",", " ")
+        lignes += (f"<tr><td>{nom} · {minutes} min<br>{html_blason(r[f'sq_{i}'])}{club}</td><td>{r[f'perf_{i}']:.0f}</td>"
+                   f"<td style='color:{ton(100 * (n_v - ref), 5)}'>{100 * n_v:.0f}</td><td>{100 * p_:.0f} %</td>"
+                   f"<td><b style='color:{ton(q + n, 0)}'>{signe(q + n)}</b></td></tr>")
+    if len(vues) > 1:
+        v, s = max(vues)
+        phrase = (tr("Portée surtout par") if v > 0 else tr("La moins pénalisante :")) + f" <b>{s}</b> ({signe(v)} pts). "
+    else:
+        phrase = tr("Une seule saison cotée.") + " "
+    pts = f"{int(r.points):,}".replace(",", " ")
+    return (f"<div class='cd-p'>{phrase}</div><table class='cd'><tr><th>{tr('Saison')}</th><th>{tr('Perf.')}</th>"
+            f"<th>{tr('Niv. club')}</th><th>{tr('Poids')}</th><th>{tr('Points')}</th></tr>{lignes}</table>"
+            f"<div class='cd-p'>1 500 ({tr('joueur moyen')}) {signe(qual)} {tr('ses performances')} {signe(niveau)} "
+            f"{tr('niveau de ses clubs')} = <b>{pts}</b></div>"
+            f"<div class='cd-n'>{tr('Poids : plus la saison est récente et jouée, plus elle compte. Peu de minutes en tout : performances ramenées vers la moyenne. Niveau de Charleroi :')} {100 * ref:.0f}.</div>")
+
+
+_CSS_DETAIL_COTE = """<style>
+.cd-d summary{cursor:pointer;font-size:.88rem;line-height:1.35;} .cd-d summary:hover{text-decoration:underline;}
+.cd-d[open]{border-left:2px solid var(--encre);padding:0 0 .3rem .55rem;margin:.1rem 0 .35rem;}
+table.cd{width:100%;border-collapse:collapse;font-size:.74rem;margin:.2rem 0;} table.cd td,table.cd th{border:0;border-bottom:1px solid var(--trait);padding:.2rem .25rem;text-align:right;vertical-align:middle;line-height:1.3;}
+table.cd th{font-weight:500;color:var(--encre-3);font-size:.68rem;} table.cd td:first-child,table.cd th:first-child{text-align:left;}
+table.cd td{font-family:var(--mono);} table.cd td:first-child{font-family:inherit;} table.cd .rcsc-blason{height:.9rem;width:.9rem;margin-right:.25rem;}
+table.cd .v{opacity:.55;} .cd-p{font-size:.78rem;line-height:1.35;} .cd-n{font-size:.68rem;color:var(--encre-3);line-height:1.3;margin-top:.15rem;}
+</style>"""
+
+
 def _ligne_cote(j) -> str:
-    """Fiche resume : la cote en une ligne (ou le score de saison quand la lecture est deja la cote)."""
-    if SC_COTE:
-        return f"**{tr('Score saison')}** : {n_(j.get('score_v8'))}"
+    """Fiche resume : la cote en une ligne, a deplier (HTML) ; le score de saison en plus quand la lecture est la cote."""
+    tete = f"<div style='font-size:.88rem'><b>{tr('Score saison')}</b> : {n_(j.get('score_v8'))}</div>" if SC_COTE else ""
     c = _cotes()
     if c is None or int(j.playerId) not in c.index:
-        return ""
+        return tete
     r = c.loc[int(j.playerId)]
     pts = f"{int(r.points):,}".replace(",", " ")
-    return f"**{tr('Cote 3 saisons')}** : {pts} pts · {tr('rang mondial')} {int(r.rang_poste)} ({r.archetype})"
+    ligne = f"<b>{tr('Cote 3 saisons')}</b> : {pts} pts · {tr('rang mondial')} {int(r.rang_poste)} ({r.archetype})"
+    det = detail_cote(r)
+    if not det:
+        return tete + f"<div style='font-size:.88rem'>{ligne}</div>"
+    return _CSS_DETAIL_COTE + tete + f"<details class='cd-d'><summary>{ligne}</summary>{det}</details>"
 
 
 def bloc_cote(j) -> None:
@@ -8342,7 +8392,9 @@ def bloc_cote(j) -> None:
         if pd.isna(r[f"perf_{i}"]):
             cases += f"<div class='ct-c vide'><b>—</b>{nom}<br>{tr('pas évalué')}</div>"
         else:
-            cases += (f"<div class='ct-c'><b>{r[f'perf_{i}']:.0f}</b>{nom} · {r[f'min_{i}']:.0f} min<br>"
+            _cl = (f"{html_blason(r[f'sq_{i}'])}{r[f'club_{i}']} · {tr('niveau')} {100 * r[f'niv_{i}']:.0f}<br>"
+                   if f"niv_{i}" in r.index and pd.notna(r[f"niv_{i}"]) else "")
+            cases += (f"<div class='ct-c'><b>{r[f'perf_{i}']:.0f}</b>{nom} · {r[f'min_{i}']:.0f} min<br>{_cl}"
                       f"{tr('compte pour')} {100 * r[f'part_{i}']:.0f} %</div>")
     pts = f"{int(r.points):,}".replace(",", " ")
     st.markdown(_CSS_POURQUOI + f"<div class='ct'><div class='ct-g'><b>{pts} pts</b><span>{tr('Cote 3 saisons')} · "
@@ -8518,7 +8570,7 @@ def fiche_resume(j, ctx: str, m=None) -> None:
                         col.metric(lab, val, dl, delta_color="off", help=_ai[0] if _ai else None)
             with st.container(key=f"tri_infos_{ctx}_{cle[0]}"):
                 if _lc := _ligne_cote(j):              # 26/12/2026 (Alex) : cote 3 saisons, en petit
-                    st.markdown(_lc)
+                    st.markdown(_lc, unsafe_allow_html=True)
                 if prof := _profils_top(cle):
                     st.markdown(f"**Profils RCSC** : {prof}")
                 for _pid_ref, _ref_nom, _, _ in refs_poste(arch):   # 09/12/2026 : 1-2 references
