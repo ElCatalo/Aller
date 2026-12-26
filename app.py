@@ -610,6 +610,7 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 /* 12/12/2026 : case Progression de tete (fleche + chiffre colores, sans cadre) */
 .tri-prog{min-height:4.9rem;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:help;}
 .tri-prog-val{font-family:var(--mono);font-weight:700;font-size:1.45rem;letter-spacing:-.02em;line-height:1.1;white-space:nowrap;}
+.tri-prog-sub{font-size:.68rem;color:var(--encre-3);line-height:1.35;white-space:nowrap;}
 .tri-prog-fl{font-size:1rem;margin-right:.2rem;vertical-align:.12em;}
 /* 12/12/2026 : case Niveau club · ligue (regle RCSC / JPL) */
 .tri-niv{background:#fff;border:1px solid var(--trait);border-radius:5px;padding:.3rem .55rem .25rem;min-height:4.9rem;cursor:help;}
@@ -1856,6 +1857,42 @@ try:
 except duckdb.Error:
     SANS_AGE = False
     LECTURES.pop("Score sans l'âge (performance + niveau)", None)
+# 26/12/2026 (Alex) : cote sur 3 saisons (cote_saisons.py) comme lecture : classement, seuil et listes. La cote est par
+# joueur ; rang et percentile sont donnes dans CHAQUE poste (un ailier note aussi en 10 est situe parmi les 10).
+COTE_FICHIER = next((d / "cote_saisons.parquet" for d in (_ICI / "data", _ICI)
+                     if (d / "cote_saisons.parquet").exists()), None)
+COTE_LECTURE = "Cote 3 saisons (performance + niveau)"
+
+
+@st.cache_resource(show_spinner=False)
+def _cote_postes(signature: float) -> str:
+    """Fichier temporaire (joueur, poste) -> points, rang, percentile, lu par les requetes de classement."""
+    import tempfile
+    d = pd.read_parquet(COTE_FICHIER, columns=["playerId", "archetype", "points"])
+    p, blocs = d["points"].to_numpy(), []
+    for a, g in d.groupby("archetype"):
+        r = np.sort(g["points"].to_numpy())
+        bas, haut = np.searchsorted(r, p, "left"), np.searchsorted(r, p, "right")
+        blocs.append(pd.DataFrame({"c3_pid": d["playerId"], "c3_arch": a, "c3_pts": p, "c3_rang": 1 + len(r) - haut,
+                                   "c3_pct": np.round(50.0 * (bas + haut) / len(r), 1)}))
+    f = Path(tempfile.gettempdir()) / f"cote_postes_{os.getpid()}_{int(signature)}.parquet"
+    pd.concat(blocs).to_parquet(f, index=False)
+    return f.as_posix()
+
+
+def sql_cote(col: str, arch: str = "archetype") -> str:
+    f = _cote_postes(COTE_FICHIER.stat().st_mtime).replace("'", "''")
+    return f"(SELECT max({col}) FROM read_parquet('{f}') WHERE c3_pid = playerId AND c3_arch = {arch})"
+
+
+if COTE_FICHIER is not None:
+    try:
+        LECTURES[COTE_LECTURE] = dict(
+            col=sql_cote("c3_pts"), rang=sql_cote("c3_rang"), pct=sql_cote("c3_pct"), court="Cote 3 saisons",
+            aide="Performance et niveau du club sur les 3 dernières saisons, en points (1 500 = joueur moyen). "
+                 "Une saison récente ou pleine pèse plus. L'âge ne compte pas. Championnats de jeunes non cotés.")
+    except Exception:                      # noqa: BLE001 -- fichier illisible : la lecture n'est pas proposee
+        COTE_FICHIER = None
 # Monitoring : une seule lecture, le Score (la Qualite actuelle repose sur une
 # calibration de saison) -- les fiches de saison ouvertes depuis l'onglet
 # restent donc sur le Score.
@@ -1864,7 +1901,14 @@ if MONITORING:
 else:
     lecture = st.sidebar.radio("Lecture", list(LECTURES),
                                help="  \n".join(f"**{k}** : {v['aide']}" for k, v in LECTURES.items()))
+# Accueil, effectif RCSC, pression, jeunes : pages au Score de saison, la cote n'y est pas proposee comme score.
+if lecture == COTE_LECTURE and (VUE_RCSC or VUE_ACCUEIL or VUE_JEUNES or VUE_PRESSION):
+    lecture = list(LECTURES)[0]
 SC, RG, PCT, COURT = (LECTURES[lecture][k] for k in ("col", "rang", "pct", "court"))
+SC_COTE = lecture == COTE_LECTURE
+# Echelle et formats de la colonne « score » selon la lecture ; SC_H = score d'UNE saison (historique du joueur).
+SC_MIN, SC_MAX, SC_FMT, SC_PY = (900, 2250, "%d", "{:.0f}") if SC_COTE else (0, 120, "%.1f", "{:.1f}")
+SC_H, SC_COL, SC_LIB = ("score", "3 saisons", COURT) if SC_COTE else (SC, COURT, f"{COURT} saison")
 
 # Poids de l'age et du niveau du club dans le Score (cf. requete()). Reglage de
 # session : il vaut pour toute la plateforme tant que l'on reste connecte, et
@@ -1957,6 +2001,22 @@ def niveau_estime_dispo() -> bool:
         return False
 
 
+@st.cache_data(show_spinner=False)
+def progression_dispo() -> bool:
+    """26/12/2026 : fiabilite de la progression et ecart avec la saison passee (progression_saison.py)."""
+    try:
+        q = "SELECT progression_saison, progression_fiabilite, perf_saison_passee, saison_passee FROM v_joueurs LIMIT 1"
+        _requete_directe(q)
+        if JEUNES_DB is not None:              # CHAMPS sert aussi a la fiche des jeunes : les deux bases doivent suivre
+            _requete_directe(q, (), "jeunes")
+        return True
+    except duckdb.Error:
+        return False
+
+
+if progression_dispo():
+    CHAMPS += (", round(progression_saison,1) AS prog_saison, saison_passee, perf_saison_passee, "
+               "progression_fiabilite AS prog_fiab")
 if niveau_estime_dispo():
     CHAMPS += ", niveau_club_estime AS niveau_estime"
 
@@ -2659,7 +2719,7 @@ def ajouter(liste: str, j) -> None:
     sql_listes("INSERT INTO listes (liste, playerId, nom, club, poste, archetype, score, ajoute_le) "
                "VALUES (?,?,?,?,?,?,?,now())",
                [liste, int(j.playerId), _txt(j.nom), _txt(j.club), _txt(j.poste),
-                _txt(j.archetype_courant), None if pd.isna(j.score) else float(j.score)])
+                _txt(j.archetype_courant), None if pd.isna(_s := j.get("score_v8") if SC_COTE else j.score) else float(_s)])
 
 
 def retirer(liste: str, player_id: int) -> None:
@@ -3291,7 +3351,8 @@ if contrat_dispo():
         "Exclure les fins de contrat dépassées", value=False,
         help="Retire les joueurs dont la date de fin de contrat est déjà passée (fiche Impect pas à "
              "jour, ou joueur libre). Les joueurs sans aucune date restent dans la liste.")
-score_min = st.sidebar.slider(f"{COURT} minimum", 0, 100, 0, step=5)
+score_min = (st.sidebar.slider(f"{COURT} minimum", 800, 2200, 800, step=50) if SC_COTE else
+             st.sidebar.slider(f"{COURT} minimum", 0, 100, 0, step=5))
 
 # Jeu sous pression (Etude_Pression_Passes) : filtre de STYLE, il ne change
 # aucun score ni aucun classement, il restreint seulement la liste.
@@ -3564,11 +3625,14 @@ if not MONITORING and not VUE_RCSC and not VUE_PRESSION and not VUE_JEUNES and n
         if RECHERCHE:      # 26/12/2026 : Scouting = tous les postes et toutes les saisons, la plus recente d'abord
             where, params, _ordre = [_sql_recherche(RECHERCHE)[0]], list(_pa_nom), f"{_FIN_SAISON} DESC, {SC} DESC NULLS LAST, playerId"
         page = page_courante(f"{' AND '.join(where)}|{params}")
+        _une_ligne = (f" QUALIFY row_number() OVER (PARTITION BY playerId ORDER BY {_FIN_SAISON} DESC, minutes_jouees DESC) = 1"
+                      if SC_COTE and not RECHERCHE else "")
 
         # Les statistiques portent sur TOUS les joueurs filtres, pas sur la page affichee.
         stats = requete(f"""SELECT count(*) AS n, median({SC}) AS med, max({SC}) AS max_,
                                    median(age_years) AS age_med
-                            FROM v_joueurs WHERE {' AND '.join(where)}""", tuple(params)).iloc[0]
+                            FROM (SELECT * FROM v_joueurs WHERE {' AND '.join(where)}{_une_ligne}) v_joueurs""",
+                        tuple(params)).iloc[0]
         total = int(stats["n"])
         n_pages = max(1, -(-total // PAR_PAGE))   # division entière arrondie au-dessus
         page = min(page, n_pages - 1)
@@ -3581,7 +3645,7 @@ if not MONITORING and not VUE_RCSC and not VUE_PRESSION and not VUE_JEUNES and n
         # fiche ouverte depuis le classement -- le chemin le plus frequent.
         res = requete(f"""
             SELECT {CHAMPS}{_extra_select}
-            FROM v_joueurs WHERE {' AND '.join(where)}
+            FROM v_joueurs WHERE {' AND '.join(where)}{_une_ligne}
             ORDER BY {_ordre} LIMIT {PAR_PAGE} OFFSET {page * PAR_PAGE}""", tuple(_extra_params + params))
 
 # ----------------------------------------------------------------- fiche joueur
@@ -3644,7 +3708,7 @@ def historique(j, arch: str) -> pd.DataFrame:
     """Toutes les saisons du joueur a cet archetype, la plus recente en tete.
       continuite : meme poste, club et division -> dans les DEUX graphes ;
       courbe     : meme poste, autre club et/ou championnat -> courbe Evolution seule."""
-    h = requete(f"""SELECT saison, club, competition, position AS poste, round({SC},1) AS score,
+    h = requete(f"""SELECT saison, club, competition, position AS poste, round({SC_H},1) AS score,
             minutes_jouees AS minutes, playerId, squadId, iterationId, position
         FROM v_joueurs WHERE playerId=? AND archetype=?""", (int(j.playerId), arch))
     h = (h.assign(fin=h["saison"].map(fin_saison))
@@ -3712,9 +3776,9 @@ def verdict_forme(d, blocs: pd.DataFrame) -> tuple[str, str]:
     """Titre colore + phrase de lecture de l'evolution recente.
     d : ligne de fait_joueur_saison ; blocs : lignes de fait_forme."""
     if pd.isna(d.progression):
-        m = int(PARAMS["progression_min_minutes"])
+        m, m2 = int(PARAMS["progression_min_minutes"]), 225      # progression_saison.AVANT_MIN
         return (":gray[**Évolution non mesurable**]",
-                f"Il faut au moins {m} minutes sur ses derniers matchs **et** {m} minutes "
+                f"Il faut au moins {m} minutes sur ses derniers matchs **et** {m2} minutes "
                 "avant pour comparer deux périodes.")
     p, c = d.progression_percentile, d.progression_credible
     nette = _vrai(d.progression_significative)
@@ -3729,7 +3793,8 @@ def verdict_forme(d, blocs: pd.DataFrame) -> tuple[str, str]:
     recents = blocs[blocs["bloc"] <= 1]
     periode = (f", du {_date(recents['date_debut'].min())} au {_date(recents['date_fin'].max())}"
                if not recents.empty else "")
-    hasard = round(100 * (1 - PARAMS["progression_fiabilite"]))
+    _fi = d.get("progression_fiabilite")         # 26/12/2026 : selon les minutes (base ancienne : 25 % fixe)
+    hasard = round(100 * (1 - (_fi if pd.notna(_fi) else PARAMS["progression_fiabilite"])))
     phrase = (f"Sur ses **{d.matchs_recent:.0f} derniers matchs** ({d.minutes_recent:.0f} min{periode}), "
               f"niveau **{d.perf_recent:.0f}**, contre **{d.perf_avant:.0f}** sur ses "
               f"{d.matchs_avant:.0f} matchs précédents ({d.minutes_avant:.0f} min). "
@@ -4378,6 +4443,11 @@ def evolution_interactive(cle: tuple, tous: pd.DataFrame) -> bool:
     return True
 
 
+def fiabilite_progression(v) -> str:
+    """Repere en clair ; meme 1 350 min ne donnent que 20 a 35 % : jamais « bonne »."""
+    return "" if v is None or pd.isna(v) else tr("fiabilité faible") if v < .15 else tr("fiabilité moyenne")
+
+
 def section_forme(cle: tuple, d, piliers: pd.DataFrame, saison_fiche: str, competition: str) -> None:
     st.markdown("##### :material/show_chart: Évolution sur la saison")
     blocs = lignes_joueur("fait_forme", cle, "bloc")
@@ -4387,6 +4457,17 @@ def section_forme(cle: tuple, d, piliers: pd.DataFrame, saison_fiche: str, compe
                              f"**{d.perf_avant:.0f}** avant" if pd.notna(d.progression) else ""))
     else:
         st.markdown(f"{titre}  \n{phrase}")
+    _l = []                                     # 26/12/2026 (Alex) : fiabilite, et ecart avec la saison passee
+    if pd.notna(d.progression) and (_fb := fiabilite_progression(d.get("progression_fiabilite"))):
+        _l.append(f"{tr('Progression estimée')} **{d.progression_credible:+.1f}** ({_fb}, "
+                  f"{100 * d.progression_fiabilite:.0f} %)")
+    if pd.notna(d.get("progression_saison")):
+        _l.append(f"{tr('Contre la saison passée')} ({d.saison_passee}) **{d.progression_saison:+.1f}** : "
+                  f"{tr('performance')} {d.perf_saison_passee:.0f} → {d.score_performance:.0f}, "
+                  + tr("niveau du club et âge pris en compte"))
+    if _l:
+        st.markdown(" · ".join(_l), help="Ce qu'il fait en ce moment, pas ce qu'il va faire : une hausse ne se prolonge "
+                    "presque jamais telle quelle. Moins il a joué, plus les écarts sont ramenés vers zéro.")
     tous = lignes_forme_etendue(cle, competition)
     autres = sorted(tous.loc[tous["contexte"] == "meme", "saison"].unique(), key=fin_saison)
     _interactif = evolution_interactive(cle, tous)
@@ -7552,7 +7633,7 @@ def _choix_continents(ctx: str) -> list[str]:
 
 # 27/11/2026 (Alex) : retires des filtres -- performance, score V8 (doublon de Score), progression,
 # gros matchs, rang.
-FILTRES_NUM = {"age": "Âge", "score": "Score", "qualite": "Qualité",
+FILTRES_NUM = {"age": "Âge", "score": "Score", "cote3": "Cote 3 saisons", "qualite": "Qualité",
                "minutes": "Minutes", "contrat_an": "Fin de contrat (année)"}
 FILTRES_TXT = {"club": "Club", "competition": "Compétition", "pays": "Pays", "niveau": "Niveau",
                "saison": "Saison", "profil_principal": "Profil RCSC", "pied_fort": "Pied fort",
@@ -7571,12 +7652,12 @@ def _filtres_colonnes(v: pd.DataFrame):
         cols = st.columns(4)
         i = 0
         for c_, lib in FILTRES_NUM.items():
-            if c_ not in v:
+            if c_ not in v or (c_ == "score" and SC_COTE):      # lecture cote : score = cote3, un seul curseur
                 continue
             s = pd.to_numeric(v[c_], errors="coerce")
             if s.notna().sum() < 2 or s.min() == s.max():
                 continue
-            entier = c_ in ("minutes", "contrat_an", "gros_matchs", "rang_mondial")
+            entier = c_ in ("minutes", "contrat_an", "gros_matchs", "rang_mondial", "cote3")
             lo, hi = (int(s.min()), int(s.max())) if entier else (float(np.floor(s.min())), float(np.ceil(s.max())))
             val = cols[i % 4].slider(lib, lo, hi, (lo, hi), key=f"tri_fcol_{c_}")
             i += 1
@@ -7945,9 +8026,19 @@ def _case_progression(j) -> str:
             fleche, coul, verdict = "", "#757575", "Stable"
         aide = (f"{tr(verdict)} : " + tr("progression estimée sur les derniers matchs, en points de performance.")
                 + (f" P{p:.0f}" if pd.notna(p) else ""))
+    # 26/12/2026 (Alex) : fiabilite selon les minutes, et ecart avec la saison passee au meme poste
+    sous = ""
+    if pd.notna(c) and (_fb := fiabilite_progression(j.get("prog_fiab"))):
+        sous += f'<div class="tri-prog-sub">{_fb}</div>'
+    if pd.notna(j.get("prog_saison")):
+        v = float(j.prog_saison)
+        coul_s = "#1B7F3B" if v >= 5 else "#C62828" if v <= -5 else "#757575"
+        sous += (f'<div class="tri-prog-sub">vs {html.escape(str(j.saison_passee))} '
+                 f'<b style="color:{coul_s}">{v:+.1f}</b></div>')
+        aide += " " + tr("vs saison passée : performance au même poste, niveau du club et âge pris en compte.")
     fl = f'<span class="tri-prog-fl">{fleche}</span>' if fleche else ""
     return (f'<div class="tri-prog" title="{html.escape(aide)}"><div class="tri-prog-val" style="color:{coul}">'
-            f'{fl}{val}</div><div class="tri-prog-lab">{tr("Progression")}</div></div>')
+            f'{fl}{val}</div><div class="tri-prog-lab">{tr("Progression")}</div>{sous}</div>')
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -8139,8 +8230,6 @@ def _case_style(j) -> str:
 # ============================================================================
 # POURQUOI CE SCORE · COTE SUR 3 SAISONS · APERCU A COTE (26/12/2026, Alex)
 # ============================================================================
-COTE_FICHIER = next((d / "cote_saisons.parquet" for d in (_ICI / "data", _ICI)
-                     if (d / "cote_saisons.parquet").exists()), None)
 _CSS_POURQUOI = """<style>
 .pq{border:1px solid var(--trait);border-radius:6px;background:#fff;padding:.9rem 1.1rem 1rem;}
 .pq-t{font-weight:650;font-size:.98rem;margin:0 0 .15rem;}
@@ -8220,6 +8309,26 @@ def cotes_saisons(signature: float) -> pd.DataFrame:
 
 def _cotes() -> pd.DataFrame | None:
     return None if COTE_FICHIER is None else cotes_saisons(COTE_FICHIER.stat().st_mtime)
+
+
+def ajouter_cote(df: pd.DataFrame) -> pd.DataFrame:
+    """Colonne cote3 (points de la cote sur 3 saisons) d'un tableau de joueurs."""
+    c = _cotes()
+    if c is not None and "playerId" in df and "cote3" not in df:
+        df["cote3"] = pd.to_numeric(df["playerId"], errors="coerce").map(c["points"])
+    return df
+
+
+def _ligne_cote(j) -> str:
+    """Fiche resume : la cote en une ligne (ou le score de saison quand la lecture est deja la cote)."""
+    if SC_COTE:
+        return f"**{tr('Score saison')}** : {n_(j.get('score_v8'))}"
+    c = _cotes()
+    if c is None or int(j.playerId) not in c.index:
+        return ""
+    r = c.loc[int(j.playerId)]
+    pts = f"{int(r.points):,}".replace(",", " ")
+    return f"**{tr('Cote 3 saisons')}** : {pts} pts · {tr('rang mondial')} {int(r.rang_poste)} ({r.archetype})"
 
 
 def bloc_cote(j) -> None:
@@ -8365,9 +8474,9 @@ def fiche_resume(j, ctx: str, m=None) -> None:
             if est_speciale(j.position):                       # 24/12/2026 (Alex, cas Ikanga)
                 st.markdown(f":material/star: **{lib_speciale(j.position).upper()}**")
         # Les trois cases de tete, un cran plus grandes que les autres (CSS st-key-tri_tete_).
-        tete = [(t2, f"{COURT} saison", n_(j.score),
+        tete = [(t2, SC_LIB, n_(j.score, SC_PY),
                  f"rang {int(j.rang_mondial)}" if pd.notna(j.rang_mondial) else None, LECTURES[lecture]["aide"]),
-                (t3, "Percentile saison", n_(j.percentile, "{:.0f}"), "du poste",
+                (t3, "Percentile" if SC_COTE else "Percentile saison", n_(j.percentile, "{:.0f}"), "du poste",
                  "Percentile du joueur à ce poste, toutes ligues."),
                 (t4, "Performance", n_(j.performance), None,
                  "Performance terrain seule, sans l'ajustement du niveau du club ni de l'âge.")]
@@ -8408,6 +8517,8 @@ def fiche_resume(j, ctx: str, m=None) -> None:
                     for col, (lab, val, dl, *_ai) in zip(st.columns(3), ligne):
                         col.metric(lab, val, dl, delta_color="off", help=_ai[0] if _ai else None)
             with st.container(key=f"tri_infos_{ctx}_{cle[0]}"):
+                if _lc := _ligne_cote(j):              # 26/12/2026 (Alex) : cote 3 saisons, en petit
+                    st.markdown(_lc)
                 if prof := _profils_top(cle):
                     st.markdown(f"**Profils RCSC** : {prof}")
                 for _pid_ref, _ref_nom, _, _ in refs_poste(arch):   # 09/12/2026 : 1-2 references
@@ -8503,7 +8614,7 @@ def _cmp_tableau(js: list) -> tuple[pd.DataFrame, pd.DataFrame]:
     # Score, percentile, performance, rang et piliers sont calcules dans le poste : ▲ seulement a poste egal.
     meme_poste = len({j.archetype_courant for j in js}) == 1
     sens = +1 if meme_poste else None
-    ajouter(f"{COURT} saison", [j.score for j in js], sens, "{:.1f}", ech=(2, 6))
+    ajouter(SC_LIB, [j.score for j in js], sens, SC_PY, ech=(20, 60) if SC_COTE else (2, 6))
     ajouter("Percentile saison", [j.percentile for j in js], sens, ech=(5, 15))
     ajouter("Performance", [j.performance for j in js], sens, "{:.1f}", ech=(2, 6))
     ajouter("Qualité actuelle", [j.get("qualite") for j in js], sens, "{:.1f}", ech=(2, 6))
@@ -8511,6 +8622,7 @@ def _cmp_tableau(js: list) -> tuple[pd.DataFrame, pd.DataFrame]:
     ajouter("Rang mondial", [j.rang_mondial for j in js], -1 if meme_poste else None, ech=(0.5, 1.5),
             f=lambda r: float(np.log2(max(float(r), 1.0))))
     ajouter("Progression", [j.get("progression") for j in js], +1, "{:+.1f}", ech=(1.5, 4))
+    ajouter("vs saison passée", [j.get("prog_saison") for j in js], +1, "{:+.1f}", ech=(4, 10))
     ajouter("Âge", [j.age for j in js], fmt="{:.1f}")
     ajouter("Minutes", [j.minutes for j in js])
     ajouter("Matchs", [j.matchs for j in js])
@@ -8698,6 +8810,10 @@ def _options_tri_saison() -> dict:
     o = {lecture: "score DESC NULLS LAST"}
     if SC != "qualite_actuelle":
         o["Qualité actuelle (niveau JPL)"] = "qualite DESC NULLS LAST"
+    if COTE_FICHIER is not None and not SC_COTE:           # 26/12/2026 (Alex)
+        o["Cote 3 saisons"] = f"{sql_cote('c3_pts', 'archetype_courant')} DESC NULLS LAST"
+    if progression_dispo():
+        o["Écart avec la saison passée"] = "prog_saison DESC NULLS LAST"
     o.update({"Performance": "performance DESC NULLS LAST", "Progression": "progression DESC NULLS LAST",
               "Minutes jouées": "minutes DESC NULLS LAST", "Âge (plus jeune d'abord)": "age ASC NULLS LAST"})
     if contrat_dispo():
@@ -8846,11 +8962,13 @@ def _colonnes_liste(df: pd.DataFrame, liste: bool = True) -> list[str]:
                 "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
         except Exception:                   # noqa: BLE001 -- vue en lecture seule : pas de blason
             pass
-    cols = ["choisir", "nom", *feux_cols, "age", "blason", "club", "competition", "saison", "score", "percentile", "profil_principal",
+    ajouter_cote(df)                       # 26/12/2026 (Alex) : apres le percentile ; lecture cote -> le Score a sa place
+    cols = ["choisir", "nom", *feux_cols, "age", "blason", "club", "competition", "saison", "score", "percentile",
+            "score_v8" if SC_COTE else "cote3", "profil_principal",
             ("score_v8" if SC == "qualite_actuelle" else "qualite"), "contrat_fin", "minutes", "pied_fort",
             # 17/12/2026 (Alex) : apres « Pied fort », la progression, puis le(s) percentile(s) de similarite a
             # nos joueurs du poste (P. <ref>), puis les scores de similarite (Sim. <ref>).
-            "progression", *[c_ for c_ in SIM_REF_COLONNES if c_.startswith("pct_sim_")],
+            "progression", "prog_saison", *[c_ for c_ in SIM_REF_COLONNES if c_.startswith("pct_sim_")],
             *[c_ for c_ in SIM_REF_COLONNES if c_.startswith("sim_")],
             "performance", "gros_matchs", "rang_mondial", "pays", "niveau"]
     if liste:
@@ -8860,10 +8978,10 @@ def _colonnes_liste(df: pd.DataFrame, liste: bool = True) -> list[str]:
 
 # Largeurs (px) des colonnes jusqu'a « Pied fort ». SERREES : onglet Scouting saison (05/12/2026), qui ajoute
 # Alerte (48) et ⚠ (30) ; somme 1008 px + case de selection de Streamlit, comme les 1048 px des Listes.
-LARG_LISTE = dict(choisir=40, feu=46, nom=120, age=42, club=88, competition=88, saison=52, score=76, percentile=64,
-                  profil=98, qualite=56, contrat=68, minutes=56, pied=62)
-LARG_SERREES = dict(choisir=40, feu=42, nom=108, age=42, club=80, competition=80, saison=48, score=70, percentile=56,
-                    profil=90, qualite=56, contrat=64, minutes=52, pied=58)
+LARG_LISTE = dict(choisir=40, feu=44, nom=116, age=42, club=82, competition=76, saison=50, score=72, percentile=56, cote=54,
+                  profil=90, qualite=54, contrat=66, minutes=54, pied=60)
+LARG_SERREES = dict(choisir=40, feu=42, nom=104, age=42, club=76, competition=72, saison=48, score=68, percentile=52, cote=54,
+                    profil=82, qualite=54, contrat=62, minutes=52, pied=58)
 
 
 def _config_colonnes_liste(serre: bool = False) -> dict:
@@ -8885,7 +9003,9 @@ def _config_colonnes_liste(serre: bool = False) -> dict:
             "Σ feux", format="%d", width=80,
             help="Total des 3 feux : rouge = 0, orange = 1, vert = 2 (6 = trois verts). Vide : aucun feu posé. "
                  "Clique l'en-tête pour trier."),
-        "score": st.column_config.ProgressColumn(COURT, min_value=0, max_value=120, format="%.1f",
+        "cote3": st.column_config.NumberColumn("3 saisons", format="%d", width=w["cote"],
+                                               help="Cote 3 saisons, en points (1 500 = joueur moyen). Clique l'en-tête pour trier."),
+        "score": st.column_config.ProgressColumn(SC_COL, min_value=SC_MIN, max_value=SC_MAX, format=SC_FMT,
                                                  width=w["score"],
                                                  help=f"{tr(lecture)} — {tr(LECTURES[lecture]['aide'])}"),
         # REGLE (Alex, 26/11) : tout jusqu'a « Pied fort » visible SANS defiler sur ~1350 px, quel que soit le poste.
@@ -8909,6 +9029,9 @@ def _config_colonnes_liste(serre: bool = False) -> dict:
         "profil_principal": st.column_config.TextColumn("Profil RCSC", width=w["profil"]),
         "gros_matchs": st.column_config.NumberColumn("Gros matchs"),
         "progression": st.column_config.NumberColumn("Progression", format="%+.1f"),
+        "prog_saison": st.column_config.NumberColumn("vs saison passée", format="%+.1f",
+            help="Performance de cette saison moins celle de la saison passée au même poste, niveau du club et âge pris en "
+                 "compte, ramenée vers zéro s'il a peu joué. Information, pas un critère."),
         "rang_mondial": st.column_config.NumberColumn("Rang", format="%d"),
         "evalue": st.column_config.TextColumn(
             "Poste évalué", help="Vide : évalué à ce poste. Sinon, le poste où Impect l'évalue "
@@ -9053,6 +9176,7 @@ def vue_listes() -> None:
     # 26/11/2026 (Alex) : presque toutes les colonnes filtrables (plages pour les nombres et
     # l'annee de fin de contrat, choix multiples pour le texte). Sur la ligne affichee (vivant).
     if not vivant.empty:
+        vivant = ajouter_cote(vivant.copy())      # 26/12/2026 : cote 3 saisons, filtrable et triable
         garde = _filtres_colonnes(vivant)
         if garde is not None:
             places = places[places["playerId"].isin(garde)]
@@ -9170,7 +9294,7 @@ def _tri_bloc_liste(arch: str, code: str, nom_cat: str, sous: str | None, df: pd
         # Un Styler impose son propre texte a chaque case (les formats de column_config ne s'appliquent plus) :
         # memes formats que _config_colonnes_liste, 1 decimale pour les autres nombres (age, score...).
         _fmt = {"qualite": "{:.1f}", "minutes": "{:.0f}", "percentile": "{:.0f}", "progression": "{:+.1f}",
-                "rang_mondial": "{:.0f}"}
+                "rang_mondial": "{:.0f}", "cote3": "{:.0f}", "score": SC_PY, "prog_saison": "{:+.1f}"}
         _fmt.update({c_: "{:.1f}" for c_ in df.select_dtypes("float").columns if c_ not in _fmt})
         donnees = (df.style.apply(lambda r: ["font-weight:800" if _gras.loc[r.name] else ""] * len(r), axis=1)
                    .format({c_: f for c_, f in _fmt.items() if c_ in df.columns}, na_rep=""))
@@ -9735,7 +9859,7 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
             ORDER BY position, {SC} DESC""", (squad_id, iter_id))
         m1, m2, m3 = st.columns(3)
         m1.metric("Joueurs", len(effectif))
-        m2.metric(f"{COURT} médiane", n_(effectif["score"].median()))
+        m2.metric(f"{COURT} médiane", n_(effectif["score"].median(), SC_PY))
         m3.metric("Âge médian", n_(effectif["age"].median()))
         st.caption(":material/touch_app: Clique sur une ligne pour ouvrir la fiche du joueur.")
         ev = st.dataframe(
@@ -9744,7 +9868,7 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
             column_order=["nom", "poste", "archetype_courant", "profil_principal", "score", "age", "minutes",
                           "pied_fort", "performance", "progression", "gros_matchs"],
             column_config={"score": st.column_config.ProgressColumn(
-                lecture, min_value=0, max_value=120, format="%.1f"),
+                lecture, min_value=SC_MIN, max_value=SC_MAX, format=SC_FMT),
                 "archetype_courant": st.column_config.TextColumn("Archétype"),
                 "profil_principal": st.column_config.TextColumn("Profil RCSC")})
         st.divider()
@@ -9789,8 +9913,8 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
                              help="Liste à gauche, essentiel du joueur et boutons de classement à droite.")
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Joueurs trouvés", f"{total}")
-        c2.metric(f"{COURT} médiane", n_(stats["med"]))
-        c3.metric(f"Meilleure {COURT.lower()}", n_(stats["max_"]))
+        c2.metric(f"{COURT} médiane", n_(stats["med"], SC_PY))
+        c3.metric(f"Meilleure {COURT.lower()}", n_(stats["max_"], SC_PY))
         c4.metric("Âge médian", n_(stats["age_med"]))
 
         if res.empty:
@@ -9909,7 +10033,7 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
                     "⚠", width=30,
                     help=f"Moins de {MINUTES_FIABLES} minutes à ce poste : profil RCSC et jeu sous "
                          "pression calculés sur un échantillon réduit, à prendre avec précaution."),
-                "score": st.column_config.ProgressColumn(lecture, min_value=0, max_value=120, format="%.1f",
+                "score": st.column_config.ProgressColumn(lecture, min_value=SC_MIN, max_value=SC_MAX, format=SC_FMT,
                                                          help=LECTURES[lecture]["aide"]),
                 "qualite": st.column_config.NumberColumn("Qualité", format="%.1f",
                                                          help=LECTURES["Qualité actuelle (niveau JPL)"]["aide"]),
@@ -9934,7 +10058,7 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
                     "Correspondance", min_value=0, max_value=100, format="%.0f", width=LARG_SERREES["profil"],
                     help="Ressemblance au profil (0-100) : un style, pas un niveau."),
                 "gros_matchs": st.column_config.NumberColumn("Gros matchs", help="Écart de niveau entre ses matchs contre le top du championnat et ses autres matchs, en percentile du poste : 75+ = élève son niveau contre les gros, 25- = baisse. Détail dans la fiche."),
-                "progression": st.column_config.NumberColumn("Progression", help="Évolution réelle estimée (points de niveau) entre ses ~10 derniers matchs et le reste de la saison, hasard retiré : au-delà de ±3 = changement notable. Courbe dans la fiche."),
+                "progression": st.column_config.NumberColumn("Progression", help="Évolution estimée (points de niveau) entre ses derniers matchs et le reste de la saison, dès 675 min. Moins il a joué, plus elle est ramenée vers zéro. Au-delà de ±3 = changement notable. Courbe dans la fiche."),
                 "coef_adv": st.column_config.NumberColumn("Coef adv.", help="Coefficient adversaire moyen : >1 = calendrier plus dur que son club"),
                 **_cfg_liste,   # 05/12/2026 : largeurs et libelles des Listes (resserres) l'emportent
             })
@@ -10813,7 +10937,8 @@ for nom_liste in ["exclus"]:
         # figees a l'ajout sinon (joueur sorti du perimetre).
         df["nom"] = df["nom_actuel"].fillna(df["nom"])
         df["club"] = df["club_actuel"].fillna(df["club"])
-        df["score_actuel"] = df["score_actuel"].fillna(df["score"])
+        if not SC_COTE:                   # le score fige a l'ajout n'est pas une cote
+            df["score_actuel"] = df["score_actuel"].fillna(df["score"])
         df["archetype"] = df["archetype_actuel"].fillna(df["archetype"])
         df["position"] = df["position_actuelle"].fillna(df["poste"])
         df["priorite"] = df["priorite"].fillna("")
@@ -10865,13 +10990,14 @@ for nom_liste in ["exclus"]:
             column_config={
                 "priorite": st.column_config.TextColumn("", width="small"),
                 "score_actuel": st.column_config.ProgressColumn(
-                    COURT, min_value=0, max_value=120, format="%.1f",
+                    SC_COL, min_value=SC_MIN, max_value=SC_MAX, format=SC_FMT,
                     help=LECTURES[lecture]["aide"]),
                 "performance": st.column_config.NumberColumn("Perf.", format="%.1f"),
                 "progression": st.column_config.NumberColumn(
                     "Progr.", format="%+.1f",
-                    help="Évolution réelle estimée entre ses ~10 derniers matchs et le reste "
-                         "de la saison. Au-delà de ±3 = changement notable."),
+                    help="Évolution estimée (points de niveau) entre ses derniers matchs et le reste de la saison, dès 675 min. "
+                         "Moins il a joué, plus elle est ramenée vers zéro. Au-delà de ±3 = changement notable. Courbe dans "
+                         "la fiche."),
                 "archetype": st.column_config.TextColumn("Poste"),
                 "profil_principal": st.column_config.TextColumn("Profil RCSC"),
                 "pilier_fort": st.column_config.TextColumn("Point fort"),
@@ -11010,7 +11136,7 @@ def _accueil_lignes(paires: pd.DataFrame) -> pd.DataFrame:
     d = requete(f"""SELECT playerId, archetype, nom, club, squadId, iterationId, position,
                round(score_percentile, 0) AS pct, score_percentile AS pct_x, round(age_years, 1) AS age,
                minutes_jouees AS minutes, contrat_fin, saison, competition, top5_europe,
-               round(progression, 1) AS progression
+               round(progression_credible, 1) AS progression
         FROM v_joueurs WHERE playerId IN ({','.join('?' * len(pids))})
         QUALIFY row_number() OVER (PARTITION BY playerId, archetype
                                    ORDER BY {FIN_SAISON_SQL} DESC, minutes_jouees DESC) = 1""",
@@ -11041,6 +11167,10 @@ def _accueil_tableau(d: pd.DataFrame, colonnes: dict, formats: dict, cle: str,
     vue = d.reset_index(drop=True).copy()
     if "blason" in colonnes:
         vue["blason"] = vue["squadId"].map(url_blason).fillna(_GIF_VIDE)
+        if "club" in colonnes:             # 26/12/2026 (Alex) : a droite du club, pas a gauche du joueur
+            _c = [c for c in colonnes if c != "blason"]
+            _c.insert(_c.index("club") + 1, "blason")
+            colonnes = {c: colonnes[c] for c in _c}
     sty = vue[list(colonnes)].style.format(formats, na_rep="")
     for c in ("pct", "pct_q"):
         if c in colonnes:
