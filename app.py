@@ -110,7 +110,7 @@ ARCHETYPES = {"GK": "Gardien", "CB": "Défenseur central", "FB": "Latéral", "WG
               "TEN": "Meneur offensif (10)", "NINE": "Avant-centre (9)"}
 
 st.set_page_config(page_title="Scouting Impect — Charleroi", page_icon="🦓", layout="wide",
-                   initial_sidebar_state="expanded")
+                   initial_sidebar_state="auto")
 
 # =============================================================================
 # VERSION ANGLAISE (13/10/2026)
@@ -164,7 +164,7 @@ _I18N_SEPARATEURS = ("\n\n", "  \n", "\n", " · ", " | ")
 
 
 @st.cache_resource(show_spinner=False)
-def _i18n_charger(_date_fichier: float) -> dict:
+def _i18n_charger(date_fichier: float) -> dict:
     """Dictionnaire anglais pret a l'emploi (expressions compilees une fois)."""
     d = json.loads(_I18N_FICHIER.read_text(encoding="utf-8"))
     exact = d["s"]
@@ -677,6 +677,11 @@ hr{border-color:var(--trait);margin:1.3rem 0;}
 [class*="st-key-tri_ffeu_"] button:nth-of-type(3)[data-selected="true"]{background:#DC2626!important;border-color:#DC2626!important;}
 [class*="st-key-feu_"] button[data-selected="true"] p span,[class*="st-key-tri_ffeu_"] button[data-selected="true"] p span{color:#fff!important;}
 [class*="st-key-feu_"] button span[role="img"],[class*="st-key-tri_ffeu_"] button span[role="img"]{font-size:1.45rem!important;}
+[data-testid="stApp"]::before{content:"";position:fixed;top:0;left:0;right:0;height:3px;z-index:999999;opacity:0;transition:opacity .2s .15s;background:repeating-linear-gradient(90deg,#0C0C0D 0 14px,transparent 14px 28px);background-size:28px 3px;}
+[data-testid="stApp"][data-test-script-state="running"]::before{opacity:.85;animation:rcsc-defile .5s linear infinite;}
+@keyframes rcsc-defile{to{background-position:28px 0;}}
+@media (max-width:640px){.st-key-acc_raccourcis [data-testid="stHorizontalBlock"]{gap:.5rem;}
+.st-key-acc_raccourcis [data-testid="stColumn"]{min-width:calc(50% - .5rem)!important;flex:1 1 calc(50% - .5rem)!important;}}
 </style>"""
 st.markdown(_CSS_RCSC, unsafe_allow_html=True)
 
@@ -1726,6 +1731,11 @@ with st.sidebar:
             st.session_state["langue"] = _langue
         st.rerun()
     st.markdown("**Recherche & poste**")
+    if VUE_ACCUEIL or VUE_RCSC:   # 26/12/2026 (Alex) : seule la recherche reste visible, les filtres gardent leur valeur
+        _garde = "".join(f":not(:has(.st-key-{k})):not(.st-key-{k})" for k in
+                         ("barre_recherche", "res_recherche", "res_recherche_mon", "barre_comparaison"))
+        st.markdown("<style>[data-testid='stSidebarUserContent'] [data-testid='stVerticalBlock'] > div:has(.repere-filtres) ~ *"
+                    + _garde + "{display:none!important;}</style><span class='repere-filtres'></span>", unsafe_allow_html=True)
 
 # Libelle inclus dans l'option (plutot que format_func) : identique a l'ecran,
 # mais pilotable par les tests automatises de Streamlit.
@@ -1761,7 +1771,7 @@ if archetype in COTES_POSTES and COTES_FICHIER is not None:
 
 
 @st.cache_data(show_spinner=False)
-def _cotes_table(_signature: str) -> pd.DataFrame:
+def _cotes_table(signature: str) -> pd.DataFrame:
     """Cote majoritaire par joueur-club-saison (FB, WG). Signature = date du fichier."""
     return pd.read_parquet(COTES_FICHIER)
 
@@ -2185,7 +2195,7 @@ def dialogue_comparer() -> None:
         t = st.text_input("Nom du joueur", key="cmpd_texte", placeholder="ex. Guiagon",
                           help="Toutes saisons et tous postes : chaque ligne est une fiche de saison.")
         if len(t.strip()) >= 2:
-            res = chercher_partout(t.strip(), (), cle_donnees())
+            res = chercher_partout(t.strip(), cle_donnees())
             if res.empty:
                 st.caption("Aucun joueur à ce nom.")
             for r in res.head(15).itertuples():
@@ -2221,14 +2231,32 @@ def dialogue_comparer() -> None:
         st.rerun()
 
 
-recherche = st.sidebar.text_input(
+# 26/12/2026 (Alex) : la recherche ignore TOUS les filtres (minutes, age, saison, championnat, contrat...).
+_FIN_SAISON = ("(CASE WHEN saison LIKE '%/%' THEN 2000 + TRY_CAST(split_part(saison, '/', 2) AS INT) "
+               "ELSE TRY_CAST(saison AS INT) END)")
+recherche = st.sidebar.container(key="barre_recherche").text_input(
     "Recherche par nom", placeholder="ex. Guiagon",
-    help="Cherche dans TOUS les postes. Les résultats s'affichent juste en dessous : "
-         "un clic ouvre la fiche et bascule le classement sur le bon poste.")
+    help="Cherche dans tous les postes et toutes les saisons, sans tenir compte des filtres (minutes, âge, "
+         "championnat…). Un clic ouvre la fiche et bascule le classement sur le bon poste.")
+RECHERCHE = recherche.strip() if recherche and len(recherche.strip()) >= 2 else ""
+
+
+def _sql_nom(colonne: str, texte: str) -> tuple[str, list]:
+    """Chaque mot tape doit etre dans le nom, dans n'importe quel ordre."""
+    mots = _plier(texte).split()
+    return (" AND ".join(f"{_sql_plier(colonne)} LIKE ?" for _ in mots) or "FALSE"), [f"%{m}%" for m in mots]
+
+
+def _sql_recherche(texte: str) -> tuple[str, list]:
+    """Condition sur v_joueurs. « playerId IN ( » : sql_sans_voisins ne filtre pas, les fiches regroupees (deux postes
+    voisins additionnes) sortent aussi -- 1 644 joueurs n'ont que celles-la. Les fiches notees avec la grille d'un
+    autre poste (« _AS_ ») feraient doublon : retirees."""
+    ou, pa = _sql_nom("nom", texte)
+    return f"(playerId IN (SELECT playerId FROM dim_joueur WHERE {ou}) AND NOT contains(position, '_AS_'))", pa
 
 
 @st.cache_data(show_spinner=False)
-def chercher_partout(texte: str, saisons_filtre: tuple, poids: tuple = POIDS_DEFAUT) -> pd.DataFrame:
+def chercher_partout(texte: str, poids: tuple = POIDS_DEFAUT) -> pd.DataFrame:
     """Tous les joueurs-saison dont le nom correspond, TOUS POSTES confondus.
 
     L'ancien comportement ne cherchait que dans l'archetype ouvert : un joueur
@@ -2241,16 +2269,14 @@ def chercher_partout(texte: str, saisons_filtre: tuple, poids: tuple = POIDS_DEF
     poids : sert seulement de cle de cache (le Score depend des poids regles
     dans la barre laterale, appliques par requete()).
     """
-    ou, pa = [f"{_sql_plier('nom')} LIKE ?"], [f"%{_plier(texte)}%"]
-    if saisons_filtre:
-        ou.append(f"saison IN ({','.join('?' * len(saisons_filtre))})"); pa += list(saisons_filtre)
+    ou, pa = _sql_recherche(texte)
     return requete(f"""
         SELECT nom, club, competition, saison, archetype, position,
                round(score,1) AS score, round(score_percentile,1) AS pct,
                round(age_years,1) AS age, minutes_jouees AS minutes, rang_archetype AS rang,
                playerId, squadId, iterationId
-        FROM v_joueurs WHERE {' AND '.join(ou)}
-        ORDER BY score DESC LIMIT 60""", tuple(pa))
+        FROM v_joueurs WHERE {ou}
+        ORDER BY {_FIN_SAISON} DESC, score DESC NULLS LAST, playerId, archetype LIMIT 200""", tuple(pa))
 
 
 @st.cache_data(ttl=DUREE_CACHE, max_entries=300, show_spinner=False)
@@ -2269,19 +2295,28 @@ def chercher_monitoring(texte: str, periode_j: int) -> pd.DataFrame:
         FROM mon.mon_joueur m
         -- Nom lu dans mon_joueur lui-meme : dim_joueur ne contient que les joueurs
         -- qui ont une fiche de saison (cas Mathys Houdayer, 14/10/2026).
-        WHERE m.periode_jours = ? AND {_sql_plier('m.nom')} LIKE ?
-        ORDER BY m.score DESC LIMIT 40""", (int(periode_j), f"%{_plier(texte)}%"))
+        WHERE m.periode_jours = ? AND {_sql_nom('m.nom', texte)[0]}
+        ORDER BY m.score DESC LIMIT 40""", (int(periode_j), *_sql_nom("m.nom", texte)[1]))
 
 
-if recherche and len(recherche.strip()) >= 2:
+@st.cache_data(ttl=DUREE_CACHE, max_entries=300, show_spinner=False)
+def chercher_sans_fiche(texte: str) -> pd.DataFrame:
+    """Joueurs vus sur les 90 derniers jours sans aucune fiche (moins de 400 min a un poste, toutes saisons)."""
+    ou, pa = _sql_nom("m.nom", texte)
+    return requete(f"""SELECT m.playerId, any_value(m.nom) AS nom, arg_max(m.club, m.minutes) AS club, max(m.minutes) AS minutes
+        FROM mon.mon_joueur m WHERE m.periode_jours = (SELECT max(periode_jours) FROM mon.mon_joueur) AND {ou}
+          AND NOT (m.playerId IN (SELECT playerId FROM v_joueurs)) GROUP BY 1 ORDER BY minutes DESC LIMIT 10""", tuple(pa))
+
+
+if RECHERCHE:
     st.html("""<style>
     [class*="st-key-res_recherche"] button{height:auto!important;min-height:2.4rem;padding:.35rem .6rem!important;
       justify-content:flex-start!important;text-align:left!important;}
     [class*="st-key-res_recherche"] button *{white-space:normal!important;overflow:visible!important;
       text-overflow:clip!important;text-align:left!important;line-height:1.3!important;}
     </style>""")
-if recherche and len(recherche.strip()) >= 2 and MONITORING and MON is not None:
-    _trouves_m = chercher_monitoring(recherche.strip(), periode)
+if RECHERCHE and MONITORING and MON is not None:
+    _trouves_m = chercher_monitoring(RECHERCHE, periode)
     with st.sidebar.container(border=True, key="res_recherche_mon"):
         if _trouves_m.empty:
             st.caption(f"Aucun joueur pour « {recherche} » sur les {periode} derniers jours "
@@ -2297,12 +2332,12 @@ if recherche and len(recherche.strip()) >= 2 and MONITORING and MON is not None:
                              help=f"{_r.competition} · {_r.position} · score période {_r.score}"):
                     st.session_state["_archetype_a_appliquer"] = _r.archetype
                     st.rerun()
-elif recherche and len(recherche.strip()) >= 2:
-    _trouves = chercher_partout(recherche.strip(), tuple(saison), cle_donnees())
+if RECHERCHE:
+    _trouves = chercher_partout(RECHERCHE, cle_donnees())
+    _sans_fiche = chercher_sans_fiche(RECHERCHE) if MON is not None else pd.DataFrame()
     with st.sidebar.container(border=True, key="res_recherche"):
         if _trouves.empty:
-            st.caption(f"Aucun joueur pour « {recherche} »"
-                       + (" sur les saisons sélectionnées." if saison else "."))
+            st.caption(f"Aucune fiche pour « {recherche} ».")
         else:
             _joueurs = _trouves["nom"].nunique()
             _postes = sorted(_trouves["archetype"].unique())
@@ -2337,9 +2372,12 @@ elif recherche and len(recherche.strip()) >= 2:
                     st.rerun()
             if len(_trouves) > 20:
                 st.caption(f"…et {len(_trouves) - 20} autres : précise le nom.")
+        if not _sans_fiche.empty:
+            st.caption("Sans fiche (moins de 400 min à un poste) :  \n" + "  \n".join(
+                f"{_r.nom} · {_r.club} · {_r.minutes:.0f} min" for _r in _sans_fiche.itertuples()))
 
 if _panier_cmp := st.session_state.get("cmp_panier"):
-    with st.sidebar.container(border=True):
+    with st.sidebar.container(border=True, key="barre_comparaison"):
         st.markdown("**:material/compare_arrows: Comparaison**")
         for _i, (_c, _n) in enumerate(_panier_cmp):
             _ca, _cr = st.columns([6, 1], gap="small", vertical_alignment="center")
@@ -3408,8 +3446,9 @@ else:
                     [archetype, minutes_min, age_max, score_min]
 if saison:
     where.append(f"saison IN ({','.join('?' * len(saison))})"); params += saison
-if recherche:
-    where.append(f"{_sql_plier('nom')} LIKE ?"); params.append(f"%{_plier(recherche)}%")
+if RECHERCHE:
+    _ou_nom, _pa_nom = _sql_nom("nom", RECHERCHE)
+    where.append(f"({_ou_nom})"); params += _pa_nom
 if exclure_top5:
     # 03/11/2026 : exclut aussi les clubs du top 5 sur leurs matchs de coupe
     # (ex. Manchester City en EFL Cup, ligne top5_europe = False), quel que soit l'adversaire.
@@ -3459,6 +3498,15 @@ if cote != "tous":   # 18/12/2026 : cote majoritaire des lateraux / ailiers (aff
 _exclus = ids_exclus()
 if masquer_exclus and _exclus:
     where.append(f"playerId NOT IN ({','.join('?' * len(_exclus))})"); params += _exclus
+
+# 26/12/2026 (Alex) : un nom tape l'emporte sur tous les filtres (Graphiques gardes tels quels). Les quatre
+# premieres conditions du monitoring gardent leur place (tri_file_alerte modifie where[2]).
+if RECHERCHE and not VUE_GRAPH:
+    if MONITORING:
+        where, params = where[:4] + [f"({_ou_nom})"], [archetype, params[1], 0, 0] + _pa_nom
+    else:
+        where, params = ["archetype = ?", _sql_recherche(RECHERCHE)[0]], [archetype] + _pa_nom
+        profil_id, tri_pivot, sck_tri, recherche_type = None, False, None, None
 
 # Pagination : on ne descend jamais plus de PAR_PAGE lignes de la base, sinon
 # l'affichage d'un archetype peu filtre (plusieurs milliers de joueurs) rame.
@@ -3513,6 +3561,8 @@ if not MONITORING and not VUE_RCSC and not VUE_PRESSION and not VUE_JEUNES and n
 
     # Tri & listes et Graphiques : memes filtres, mais pas le classement de 500 lignes.
     if not VUE_TRI and not VUE_GRAPH:
+        if RECHERCHE:      # 26/12/2026 : Scouting = tous les postes et toutes les saisons, la plus recente d'abord
+            where, params, _ordre = [_sql_recherche(RECHERCHE)[0]], list(_pa_nom), f"{_FIN_SAISON} DESC, {SC} DESC NULLS LAST, playerId"
         page = page_courante(f"{' AND '.join(where)}|{params}")
 
         # Les statistiques portent sur TOUS les joueurs filtres, pas sur la page affichee.
@@ -3766,6 +3816,31 @@ def graphe_forme(blocs: pd.DataFrame) -> go.Figure:
                                  tickfont=dict(size=10 if len(b) > 8 else 12)),
                       yaxis=dict(title="Niveau", range=[max(0, min(valeurs) - 12), max(valeurs) + 14]))
     return fig
+
+
+# 26/12/2026 (Alex) : regularite, petite information sous « contre les gros ». Ecart-type du niveau entre ses blocs
+# de ~5 matchs (fait_forme), compare aux joueurs qui ont autant de blocs (quartiles mesures le 26/12/2026, 68 163 fiches).
+# Mesure aussi : ne se repete pas d'une saison a l'autre (r = -0,03) -> decrit SA SAISON, jamais le joueur.
+REGULARITE_QUARTILES = {3: (5.0, 11.1), 4: (5.8, 10.9), 5: (6.3, 10.8), 6: (6.6, 11.0), 7: (7.2, 11.6), 8: (7.6, 12.5)}
+
+
+def regularite(cle: tuple) -> tuple[str, float, float] | None:
+    """('reguliere' | 'irreguliere' | 'normale', pire bloc, meilleur bloc) ; None sous 3 blocs."""
+    b = requete("""SELECT performance FROM fait_forme WHERE playerId=? AND squadId=? AND iterationId=? AND position=?
+        AND archetype=? AND performance IS NOT NULL""", tuple(cle))["performance"]
+    if len(b) < 3:
+        return None
+    bas, haut = REGULARITE_QUARTILES[min(len(b), 8)]
+    e = float(b.std())
+    return ("reguliere" if e <= bas else "irreguliere" if e >= haut else "normale"), float(b.min()), float(b.max())
+
+
+def texte_regularite(cle: tuple) -> str | None:
+    r = regularite(cle)
+    if r is None:
+        return None
+    mot = {"reguliere": "**saison régulière**", "irreguliere": "**saison irrégulière**", "normale": "**dans la moyenne**"}[r[0]]
+    return f"{tr(mot)} {tr('(niveau par blocs de 5 matchs : de {a} à {b})').format(a=f'{r[1]:.0f}', b=f'{r[2]:.0f}')}"
 
 
 def verdict_adversaire(d, paliers: pd.DataFrame) -> tuple[str, str]:
@@ -4361,6 +4436,10 @@ def section_adversaire(cle: tuple, d, saison_fiche: str) -> None:
     paliers = lignes_joueur("fait_adversaire", cle, "ordre")
     titre, phrase = verdict_adversaire(d, paliers)
     st.markdown(f"{titre}  \n{phrase}")
+    if _reg := texte_regularite(cle):
+        st.caption(f"{tr('Régularité')} : {_reg}",
+                   help="Écart de niveau entre ses blocs de 5 matchs, comparé aux joueurs du même volume. Décrit cette "
+                        "saison seulement : mesuré sur 9 595 joueurs, être régulier une saison n'annonce rien pour la suivante.")
     tous = lignes_continuite("fait_adversaire", cle, "ordre")
     if not tous.empty:
         st.plotly_chart(graphe_adversaire(tous, cle[2], d.score_performance), width="stretch",
@@ -6591,6 +6670,9 @@ def carte_joueur(j, extra=None) -> None:
            f"{-j.aj_age:+.1f}, c'est-à-dire sans son ajustement d'âge"
            if SANS_AGE and pd.notna(j.get("score_sans_age")) else ""))
     if fiche_nouvelle():
+        bloc_pourquoi(j)          # 26/12/2026 (Alex)
+        st.write("")
+        bloc_cote(j)
         with st.expander("Détail du calcul du score", icon=":material/calculate:"):
             st.markdown(_detail)
     else:
@@ -7817,6 +7899,8 @@ def _lignes_compactes(j, cle: tuple) -> list[str]:
             v = tr(":green[**⬆ meilleur**]" if q >= 75 and e > 0 else
                  ":orange[**⬇ moins bon**]" if q <= 25 and e < 0 else "**= même niveau**")
             lignes.append(f"**Gros matchs** : {v} contre le top du championnat ({e:+.0f} pts)")
+    if _reg := texte_regularite(cle):       # 26/12/2026 (Alex)
+        lignes.append(f"**{tr('Régularité')}** : {_reg}")
     return lignes
 
 
@@ -8050,6 +8134,199 @@ def _case_style(j) -> str:
     aide.append(tr("Équipe comparée à sa ligue, ajustée à la force des adversaires ; championnat comparé à tous les "
                    "championnats couverts."))
     return f'<div class="tri-style" title="{esc(chr(10).join(aide))}">{"".join(h)}</div>'
+
+
+# ============================================================================
+# POURQUOI CE SCORE · COTE SUR 3 SAISONS · APERCU A COTE (26/12/2026, Alex)
+# ============================================================================
+COTE_FICHIER = next((d / "cote_saisons.parquet" for d in (_ICI / "data", _ICI)
+                     if (d / "cote_saisons.parquet").exists()), None)
+_CSS_POURQUOI = """<style>
+.pq{border:1px solid var(--trait);border-radius:6px;background:#fff;padding:.9rem 1.1rem 1rem;}
+.pq-t{font-weight:650;font-size:.98rem;margin:0 0 .15rem;}
+.pq-s{color:var(--encre-3);font-size:.78rem;margin:0 0 .7rem;}
+.pq-ch{display:flex;flex-wrap:wrap;align-items:stretch;gap:.4rem;margin:.1rem 0 .85rem;}
+.pq-e{flex:1 1 auto;min-width:86px;border:1px solid var(--trait);border-radius:5px;padding:.35rem .55rem;}
+.pq-e b{display:block;font-family:var(--mono);font-size:1.08rem;line-height:1.25;}
+.pq-e span{font-size:.7rem;color:var(--encre-3);}
+.pq-e.fin{background:var(--encre);border-color:var(--encre);} .pq-e.fin b,.pq-e.fin span{color:#fff;}
+.pq-l{display:grid;grid-template-columns:minmax(168px,1fr) 2.6fr 46px;align-items:center;gap:.55rem;font-size:.8rem;padding:.13rem 0;}
+.pq-n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;} .pq-n i{font-style:normal;color:var(--encre-3);font-size:.7rem;margin-left:.3rem;}
+.pq-b{position:relative;height:11px;background:linear-gradient(90deg,transparent calc(50% - .5px),#b9b9b3 0,#b9b9b3 calc(50% + .5px),transparent 0);}
+.pq-b div{position:absolute;top:1px;height:9px;border-radius:2px;animation:pq-g .5s cubic-bezier(.2,.7,.2,1) both;}
+@keyframes pq-g{from{transform:scaleX(0);}to{transform:scaleX(1);}}
+.pq-v{font-family:var(--mono);font-size:.76rem;text-align:right;}
+.ct{display:grid;grid-template-columns:auto 1fr;gap:.2rem 1.3rem;align-items:center;border:1px solid var(--trait);border-radius:6px;background:#fff;padding:.8rem 1.1rem;margin:.1rem 0 .7rem;}
+.ct-g b{font-family:var(--mono);font-size:1.55rem;line-height:1.1;display:block;} .ct-g span{font-size:.74rem;color:var(--encre-3);}
+.ct-s{display:flex;flex-wrap:wrap;gap:.45rem;} .ct-c{border-left:2px solid var(--encre);padding:.05rem .6rem;font-size:.74rem;color:var(--encre-2);} .ct-c b{font-family:var(--mono);font-size:.98rem;color:var(--encre);display:block;}
+.st-key-apercu_cote .ct{grid-template-columns:1fr;gap:.6rem;} .st-key-apercu_cote .pq{border:0;padding:0;}
+.ct-c.vide{border-color:var(--trait-fort);opacity:.6;}
+</style>"""
+_ACCENTS_PILIERS = {"recuperation": "récupération", "aerien": "aérien", "defensif": "défensif", "securite": "sécurité",
+                    "creation": "création", "arrets": "arrêts", "balle": "de balle", "relances": "relances",
+                    "passe": "par la passe", "dribble": "par le dribble"}
+
+
+def _nom_pilier_lisible(p, arch) -> str:
+    if FV is not None and p in FV.NOMS and (p, arch) not in _PILIER_AFFICHE:
+        return tr(FV.NOMS[p])
+    n_p = " ".join(_ACCENTS_PILIERS.get(m, m) for m in str(tr(nom_pilier(p, arch))).split())
+    return n_p[:1].upper() + n_p[1:]
+
+
+def bloc_pourquoi(j, compact: bool = False) -> None:
+    """Le Score decompose : 50 + piliers + excellence/fragilite + niveau + age (somme exacte), et ce que chaque
+    pilier ajoute ou enleve par rapport a un joueur moyen du poste."""
+    import html as _h
+    arch = j.archetype_courant
+    p = requete("""SELECT pilier, poids, percentile FROM fait_pilier WHERE playerId=? AND squadId=? AND iterationId=?
+        AND position=? AND archetype=? AND percentile IS NOT NULL""",
+                (int(j.playerId), int(j.squadId), int(j.iterationId), j.position, arch))
+    if p.empty or pd.isna(j.performance) or pd.isna(j.score_v8):
+        return
+    p["c"] = p.poids / p.poids.sum() * (p.percentile - 50)
+    p = p.sort_values("c", ascending=False)
+    maxi = max(4.0, float(p.c.abs().max()))
+    signe = lambda v: f"{v:+.1f}".replace(".", ",")   # noqa: E731
+
+    def barre(v: float) -> str:
+        cote_ = "left:50%;transform-origin:left" if v >= 0 else "right:50%;transform-origin:right"
+        return (f"<div class='pq-b'><div style='{cote_};width:{50 * min(abs(v) / maxi, 1):.1f}%;"
+                f"background:{'#1a9850' if v >= 0 else '#d73027'}'></div></div>")
+
+    etapes = [("50", "joueur moyen du poste", ""), (signe(float(p.c.sum())), "ses qualités", ""),
+              (signe(float(j.excellence) - float(j.fragilite)), "excellence / points faibles", ""),
+              (signe(float(j.aj_niveau)), "niveau du club", ""), (signe(float(j.aj_age)), "âge", ""),
+              (f"{float(j.score_v8):.1f}".replace(".", ","), "Score", " fin")]
+    chaine = "".join(f"<div class='pq-e{c}'><b>{v}</b><span>{_h.escape(tr(lab))}</span></div>" for v, lab, c in etapes)
+    lignes = "".join(f"<div class='pq-l'><div class='pq-n'>{_h.escape(_nom_pilier_lisible(r.pilier, arch))}"
+                     f"<i>{100 * r.poids / p.poids.sum():.0f} %</i></div>{barre(r.c)}<div class='pq-v'>{signe(r.c)}</div></div>"
+                     for r in p.itertuples())
+    haut = ", ".join(_nom_pilier_lisible(x, arch) for x in p[p.c > .5].pilier.head(3)) or tr("rien de net")
+    bas = ", ".join(_nom_pilier_lisible(x, arch) for x in p[p.c < -.5].pilier.tail(2)[::-1]) or tr("rien de net")
+    pied = "" if compact else ("<div class='pq-s' style='margin:.6rem 0 0'>" + tr(
+        "Points gagnés ou perdus par rapport à un joueur moyen du poste. Le % est le poids du pilier dans la grille.")
+        + "</div>")
+    st.markdown(_CSS_POURQUOI + f"<div class='pq'><div class='pq-t'>{tr('Pourquoi ce score ?')}</div>"
+                f"<div class='pq-s'>{tr('Porté par :')} {_h.escape(haut)}. {tr('Freiné par :')} {_h.escape(bas)}.</div>"
+                f"<div class='pq-ch'>{chaine}</div>{lignes}{pied}</div>", unsafe_allow_html=True)
+
+
+@st.cache_resource(show_spinner=False)
+def cotes_saisons(signature: float) -> pd.DataFrame:
+    """Cote sur 3 saisons de chaque joueur (cote_saisons.py, chaque nuit). Lecture seule."""
+    return pd.read_parquet(COTE_FICHIER).set_index("playerId", drop=False)
+
+
+def _cotes() -> pd.DataFrame | None:
+    return None if COTE_FICHIER is None else cotes_saisons(COTE_FICHIER.stat().st_mtime)
+
+
+def bloc_cote(j) -> None:
+    c = _cotes()
+    if c is None or int(j.playerId) not in c.index:
+        return
+    r = c.loc[int(j.playerId)]
+    cases = ""
+    for i in range(3):
+        nom = r[f"saison_{i}"]
+        if pd.isna(r[f"perf_{i}"]):
+            cases += f"<div class='ct-c vide'><b>—</b>{nom}<br>{tr('pas évalué')}</div>"
+        else:
+            cases += (f"<div class='ct-c'><b>{r[f'perf_{i}']:.0f}</b>{nom} · {r[f'min_{i}']:.0f} min<br>"
+                      f"{tr('compte pour')} {100 * r[f'part_{i}']:.0f} %</div>")
+    pts = f"{int(r.points):,}".replace(",", " ")
+    st.markdown(_CSS_POURQUOI + f"<div class='ct'><div class='ct-g'><b>{pts} pts</b><span>{tr('Cote 3 saisons')} · "
+                f"{tr('rang mondial')} {int(r.rang_poste)} ({r.archetype})<br>{int(r.rang)} {tr('tous postes')}</span></div>"
+                f"<div class='ct-s'>{cases}</div></div>", unsafe_allow_html=True,
+                help="Classement mondial façon FIFA : performance et niveau du club sur 3 saisons. À minutes égales, la "
+                     "saison en cours compte pour 53 %, la précédente 29 %, celle d'avant 18 % ; une saison courte pèse "
+                     "moins. Information à part : n'entre pas dans le Score.")
+
+
+def vue_cote() -> None:
+    """Scouting, « Sur 3 saisons » : classement du poste par la cote, y compris les joueurs qui jouent peu cette saison."""
+    c = _cotes()
+    s0, s1, s2 = (c[f"saison_{i}"].iloc[0] for i in range(3))
+    c1, c2, c3 = st.columns([1.3, 1.3, 1.2], vertical_alignment="bottom")
+    absents = c1.toggle("Moins de 400 min cette saison", key="cote_abs")
+    mieux = c2.toggle("Meilleurs avant que cette saison", key="cote_mieux",
+                      help="Performance des saisons précédentes au moins 8 points au-dessus de cette saison.")
+    d = c[c["archetype"] == archetype].reset_index(drop=True)
+    n0 = len(d)
+    d = d[d["age"].fillna(99) <= age_max]
+    if absents:
+        d = d[d["perf_0"].isna()]
+    if mieux:
+        poids = d["part_1"].fillna(0) + d["part_2"].fillna(0)
+        avant = (d["perf_1"].fillna(0) * d["part_1"].fillna(0) + d["perf_2"].fillna(0) * d["part_2"].fillna(0)) / poids
+        d = d[(avant - d["perf_0"]) >= 8]
+    if exclure_top5:
+        d = d[~d["top5"].fillna(False).astype(bool)]
+    if exclure_mls:
+        d = d[d["competition"] != "Major League Soccer"]
+    if exclure_non_appr and ligues_non_appreciees():
+        d = d[~d["competition"].isin(ligues_non_appreciees())]
+    if masquer_exclus and _exclus:
+        d = d[~d["playerId"].isin(_exclus)]
+    n1 = len(d)
+    d = d.sort_values(["points", "playerId"], ascending=[False, True]).head(500).reset_index(drop=True)
+    st.caption(tr("{n} joueurs sur {t} cotés au poste. Une saison récente pèse plus qu'une ancienne, une saison pleine plus "
+                  "qu'une saison courte. Sans effet sur le Score. Filtres appliqués : âge, top 5, MLS, championnats non "
+                  "appréciés, joueurs exclus.").format(n=n1, t=n0))
+    tour = st.session_state.get("_cote_tour", 0)
+    ev = st.dataframe(
+        d, hide_index=True, width="stretch", height=600, key=f"cote_t_{tour}", placeholder="—",
+        on_select="rerun", selection_mode="single-row",
+        column_order=["rang_poste", "nom", "age", "club", "competition", "points", "perf_0", "perf_1", "perf_2", "min_0", "rang"],
+        column_config={
+            "rang_poste": st.column_config.NumberColumn("Rang", format="%d", width=56),
+            "nom": st.column_config.TextColumn("Nom", width=170),
+            "age": st.column_config.NumberColumn("Âge", format="%.0f", width=50),
+            "club": st.column_config.TextColumn("Dernier club", width=160),
+            "competition": st.column_config.TextColumn("Championnat", width=170),
+            "points": st.column_config.ProgressColumn("Points", min_value=900, max_value=2250, format="%d"),
+            **{f"perf_{i}": st.column_config.NumberColumn(s, format="%.0f", width=62, help="Performance de la saison (50 = moyenne du poste).")
+               for i, s in enumerate((s0, s1, s2))},
+            "min_0": st.column_config.NumberColumn(f"Min. {s0}", format="%.0f", width=84),
+            "rang": st.column_config.NumberColumn("Tous postes", format="%d", width=90)})
+    lignes = ev.selection["rows"] if ev and "rows" in ev.selection else []
+    if lignes:      # cle tournante : au retour de la fiche, l'ancienne selection ne la rouvre pas
+        r = d.iloc[lignes[0]]
+        st.session_state["_cote_tour"] = tour + 1
+        ouvrir_fiche(r.playerId, r.squadId, r.iterationId, r.position, r.archetype)
+
+
+def apercu_a_cote(j) -> None:
+    """Volet de droite du Scouting : l'essentiel d'un joueur, et son classement, sans quitter la liste."""
+    pid, arch = int(j.playerId), j.archetype_courant
+    with st.container(border=True, key="apercu_cote"):
+        c1, c2 = st.columns([2.1, 1], vertical_alignment="center")
+        c1.markdown(f"### {j.nom}")
+        if c2.button("Fiche complète", key=f"apc_f_{pid}", width="stretch", type="primary"):
+            _tri_ouvrir(j)
+        ligne_lieu(j, f"{j.club} · {j.competition}")
+        fin_c = pd.to_datetime(j.get("contrat_fin"), errors="coerce")
+        contrat = f"{fin_c:%m/%Y}" if pd.notna(fin_c) else "—"
+        st.markdown(f"**{n_(j.age)}** {tr('ans')} · **{n_(j.minutes, '{:.0f}')}** min · {tr('contrat')} **{contrat}** · "
+                    f"{tr('percentile')} **{n_(j.percentile, '{:.0f}')}**")
+        bloc_pourquoi(j, compact=True)
+        bloc_cote(j)
+        dans = tri_places(arch)
+        dans = dans[pd.to_numeric(dans["playerId"]) == pid] if not dans.empty else dans
+        if not dans.empty and dans["categorie"].iloc[0] in TRI_CATEGORIES:
+            st.caption(tr("Déjà dans la liste :") + " " + tr(TRI_CATEGORIES[dans["categorie"].iloc[0]][0]))
+        codes = list(TRI_CATEGORIES)
+        cols = st.columns(3) + st.columns(3)
+        for col, code in zip(cols, codes):
+            nom, picto, court = TRI_CATEGORIES[code]
+            if code in TRI_AVEC_SOUS_LISTES:
+                _bouton_sous_listes(col, j, "apc", code, arch)
+            elif col.button(f"{picto} {tr(court)}", key=f"apc_b_{code}_{pid}", width="stretch",
+                            help=f"Envoyer dans « {tr(nom)} »"):
+                tri_classer(arch, pid, code, j.nom, j.club)
+                st.session_state["_message_listes"] = f"{j.nom} → {tr(nom)}"
+                st.rerun()
 
 
 def fiche_resume(j, ctx: str, m=None) -> None:
@@ -8347,7 +8624,7 @@ def _carte_minimale(m) -> None:
                 "position pour être évalué par le scoring de saison.")
 
 
-def _bouton_sous_listes(col, j, ctx: str, code: str) -> None:
+def _bouton_sous_listes(col, j, ctx: str, code: str, arch: str | None = None) -> None:
     """20/12/2026 (Alex) : bouton d'une liste de suivi -> choix de la sous-liste, puis envoi.
 
     Menu ouvert par le navigateur, sans relancer la page. « À répartir » = sans sous-liste.
@@ -8360,7 +8637,7 @@ def _bouton_sous_listes(col, j, ctx: str, code: str) -> None:
         choix.append((TRI_SOUS_A_REPARTIR, ":material/inbox:", "À répartir", "Choisir le profil plus tard."))
         for s, p, n, d in choix:
             if st.button(f"{p} {tr(n)}", key=f"tri_sous_{ctx}_{code}_{s}_{pid}", width="stretch", help=d):
-                tri_classer(archetype, pid, code, j.nom, j.club,
+                tri_classer(arch or archetype, pid, code, j.nom, j.club,
                             sous_liste=s if s in TRI_SOUS_LISTES else None)
                 st.session_state["_message_listes"] = f"{j.nom} → {_tri_cible_nom(f'{code}|{s}')}"
                 st.rerun()
@@ -9492,9 +9769,24 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
 
     else:
         # ------------------------------------------------------------- vue joueurs
-        st.markdown(f"#### Classement {archetype}")
-        st.title(ARCHETYPES[archetype])
+        if RECHERCHE:
+            st.markdown("#### " + tr("Recherche · tous les postes, toutes les saisons, filtres ignorés"))
+            st.title(f"« {recherche.strip()} »")
+        else:
+            st.markdown(f"#### Classement {archetype}")
+            st.title(ARCHETYPES[archetype])
         rayures(fine=True)
+        # 26/12/2026 (Alex) : classement de la saison ou cote sur 3 saisons ; apercu du joueur a cote de la liste
+        _b1, _b2 = st.columns([3, 1], vertical_alignment="center")
+        _vue_c = "Cette saison"
+        if COTE_FICHIER is not None and not RECHERCHE:
+            _vue_c = _b1.segmented_control("Vue", ["Cette saison", "Sur 3 saisons"], default="Cette saison", key="scouting_vue",
+                                           label_visibility="collapsed") or "Cette saison"
+        if _vue_c == "Sur 3 saisons":
+            vue_cote()
+            st.stop()
+        _a_cote = _b2.toggle("Aperçu à côté", key="scouting_a_cote",
+                             help="Liste à gauche, essentiel du joueur et boutons de classement à droite.")
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Joueurs trouvés", f"{total}")
         c2.metric(f"{COURT} médiane", n_(stats["med"]))
@@ -9502,11 +9794,12 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
         c4.metric("Âge médian", n_(stats["age_med"]))
 
         if res.empty:
-            st.warning("Aucun joueur ne correspond à ces filtres.")
+            st.warning("Aucune fiche à ce nom." if RECHERCHE else "Aucun joueur ne correspond à ces filtres.")
             st.stop()
 
         res = res.copy()
-        res["archetype_courant"] = archetype
+        if not RECHERCHE:
+            res["archetype_courant"] = archetype
         # Repere d'echantillon reduit : seulement si le filtre laisse passer des
         # joueurs sous MINUTES_FIABLES (au reglage par defaut, la colonne n'existe pas).
         _reduits = res["minutes"].map(echantillon_reduit)
@@ -9535,8 +9828,9 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
                        ":material/touch_app: Clique sur une ligne pour ouvrir la fiche du joueur.")
             _colonnes_profil = ["profil_principal"]
         else:
-            st.caption(f"Joueurs **{premier} à {dernier}** sur {total}, classés par {lecture.lower()}. "
-                       ":material/touch_app: Clique sur une ligne pour ouvrir la fiche du joueur.")
+            st.caption(("Saison la plus récente d'abord. " if RECHERCHE else
+                        f"Joueurs **{premier} à {dernier}** sur {total}, classés par {lecture.lower()}. ")
+                       + ":material/touch_app: Clique sur une ligne pour ouvrir la fiche du joueur.")
             _colonnes_profil = ["profil_principal"]
         _colonnes_pivot = (["pivot_score_pct", "pivot_n", "pivot_par90", "pivot_fiabilite_classe"]
                            if archetype == "NINE" and "pivot_score" in res else [])
@@ -9564,8 +9858,19 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
         _ordre += ["aj_niveau", "aj_age", "aj_traduction", "coef_adv"]
         _cfg_liste = {k: v for k, v in _config_colonnes_liste(serre=True).items()
                       if k not in ("gros_matchs", "progression")}   # aides du scouting gardees pour ces deux-la
-        event = st.dataframe(
-            res, hide_index=True, width="stretch", height=430, key=f"tableau_{page}",
+        _g_liste, _d_liste = st.columns([1.12, 1], gap="medium") if _a_cote else (st.container(), None)
+        if _a_cote:
+            _ordre = ["nom", *(["archetype_courant", "saison"] if RECHERCHE else []), "club", "age", "minutes", "score",
+                      "percentile", "competition", *([] if RECHERCHE else ["saison"])]
+            _cfg_liste = {**_cfg_liste, "nom": st.column_config.TextColumn("Nom", width=120),
+                          "club": st.column_config.TextColumn("Club", width=100)}
+        elif RECHERCHE:
+            _ordre.insert(1, "archetype_courant")
+        if RECHERCHE:
+            _cfg_liste["archetype_courant"] = st.column_config.TextColumn("Poste", width=56)
+        event = _g_liste.dataframe(
+            res, hide_index=True, width="stretch", height=(min(760 if _a_cote else 430, 35 * (len(res) + 1) + 3) if RECHERCHE else 760 if _a_cote else 430),
+            key=f"tableau_{page}_{'r' if RECHERCHE else ''}{'c' if _a_cote else ''}",
             on_select="rerun", selection_mode="single-row",
             column_order=_ordre,
             column_config={**SCK_CONFIG,
@@ -9658,9 +9963,13 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
             c_ = clubs[clubs["club"] == club_choisi].iloc[0]
             st.query_params["club"] = f"{int(c_.squadId)}-{int(c_.iterationId)}"
             st.rerun()
-        st.divider()
         lignes = event.selection["rows"] if event and "rows" in event.selection else []
-        carte_joueur(res.iloc[lignes[0] if lignes else 0])
+        if _a_cote:
+            with _d_liste:
+                apercu_a_cote(res.iloc[lignes[0] if lignes and lignes[0] < len(res) else 0])
+        else:
+            st.divider()
+            carte_joueur(res.iloc[lignes[0] if lignes and lignes[0] < len(res) else 0])
 
 # ============================================================================
 # ONGLET SPORTING DE CHARLEROI -- effectif maison et equipe type 4-2-3-1
@@ -10699,7 +11008,7 @@ def _accueil_lignes(paires: pd.DataFrame) -> pd.DataFrame:
         return pd.DataFrame()
     pids = sorted({int(p) for p in paires["playerId"]})
     d = requete(f"""SELECT playerId, archetype, nom, club, squadId, iterationId, position,
-               round(score_percentile, 0) AS pct, round(age_years, 1) AS age,
+               round(score_percentile, 0) AS pct, score_percentile AS pct_x, round(age_years, 1) AS age,
                minutes_jouees AS minutes, contrat_fin, saison, competition, top5_europe,
                round(progression, 1) AS progression
         FROM v_joueurs WHERE playerId IN ({','.join('?' * len(pids))})
@@ -10796,7 +11105,9 @@ RACCOURCIS = [("Trier", ":material/style:", "Tri & listes", "Trier"),
 
 def _accueil_raccourcis() -> None:
     st.markdown("##### " + tr("Raccourcis"))
-    for col, (lib, ico, ong, sous) in zip(st.columns(len(RACCOURCIS)), RACCOURCIS):
+    with st.container(key="acc_raccourcis"):       # 2 par ligne au telephone (CSS)
+        _cols = st.columns(len(RACCOURCIS))
+    for col, (lib, ico, ong, sous) in zip(_cols, RACCOURCIS):
         col.button(tr(lib), icon=ico, key=f"acc_va_{lib}", width="stretch",
                    on_click=_aller, args=(ong, sous))
 
@@ -10820,6 +11131,17 @@ def _alertes_n(v) -> None:
     st.session_state["acc_alertes_n"] = v
 
 
+AJOUTS_FICHIER = next((d / "alertes_ajout.parquet" for d in (_ICI / "data", _ICI)
+                       if (d / "alertes_ajout.parquet").exists()), None)
+AJOUTS_CHOIX = {"Tous": None, "Aujourd'hui": 0, "Depuis hier": 1, "7 jours": 7}
+
+
+@st.cache_data(show_spinner=False)
+def _alertes_ajouts(signature: float) -> pd.DataFrame:
+    """Jour d'entree de chaque joueur dans les alertes (dates_ajout.py, chaque nuit)."""
+    return pd.read_parquet(AJOUTS_FICHIER)[["playerId", "archetype", "ajoute_le"]]
+
+
 def _accueil_alertes() -> None:
     if MON is None:
         st.markdown("##### " + tr("Alertes du jour"))
@@ -10838,23 +11160,48 @@ def _accueil_alertes() -> None:
         sq = pd.to_numeric(d["squadId"], errors="coerce")
         d = d[~d["top5_europe"].fillna(False).astype(bool) & ~sq.isin(top5)
               & (d["competition"] != "Major League Soccer")]
-    st.markdown("##### " + tr("Alertes du jour") + (f" · {len(d)}" if not d.empty else ""))
+    if AJOUTS_FICHIER is not None and not d.empty:         # 26/12/2026 (Alex) : date d'ajout dans l'app
+        d = d.merge(_alertes_ajouts(AJOUTS_FICHIER.stat().st_mtime), on=["playerId", "archetype"], how="left")
+    else:
+        d["ajoute_le"] = pd.NaT
+    # 26/12/2026 : une ligne par joueur (un 6 / 8 sortait deux fois) ; la mieux classee ouvre la fiche
+    d = d.sort_values(["pct_x", "nom", "playerId", "archetype"], ascending=[False, True, True, True],
+                      kind="stable", na_position="last") if not d.empty else d
+    if not d.empty:
+        _g = d.groupby("playerId")
+        _postes, _dates = _g["archetype"].agg(lambda x: "/".join(dict.fromkeys(x))), _g["ajoute_le"].min()
+        d = d.drop_duplicates("playerId")
+        d = d.assign(poste=d["playerId"].map(_postes), ajoute_le=d["playerId"].map(_dates))
+    _p80 = int((d["pct_x"] >= 80).sum()) if not d.empty else 0
+    st.markdown("##### " + tr("Alertes du jour")
+                + (" · " + tr("{a} au-dessus de P80, {n} en tout").format(a=_p80, n=len(d)) if not d.empty else ""))
     st.caption(tr("Pas encore triés : le total de la saison à leur poste a franchi {m} minutes sur les "
                   "{j} derniers jours.").format(m=MINUTES_ALERTE, j=jours))
     st.toggle(tr("Exclure top 5 et MLS"), key="acc_excl_top5")
     if d.empty:
         st.caption(tr("Aucune nouvelle alerte."))
         return
+    if AJOUTS_FICHIER is not None:
+        _choix = st.segmented_control(tr("Ajoutés"), list(AJOUTS_CHOIX), default="Tous", key="acc_ajoutes",
+                                       label_visibility="collapsed",
+                                       help="Jour où le joueur est entré dans les alertes de la plateforme.") or "Tous"
+        if (_j := AJOUTS_CHOIX[_choix]) is not None:
+            _auj = pd.Timestamp.now(tz="Europe/Brussels").tz_localize(None).normalize()
+            d = d[d["ajoute_le"] >= _auj - pd.Timedelta(days=_j)]
+            if d.empty:
+                st.caption(tr("Aucun joueur ajouté sur cette période."))
+                return
     compte = d["archetype"].value_counts()
     st.caption(" · ".join(f"{a} {int(compte[a])}" for a in ARCHETYPES if a in compte))
     n = int(st.session_state.get("acc_alertes_n", ACCUEIL_ALERTES_DEBUT))
-    d = (d.assign(poste=d["archetype"].map(_poste))
-           .sort_values(["pct", "nom", "playerId", "archetype"], ascending=[False, True, True, True],
-                        kind="stable", na_position="last"))
     vue = d.head(n)
+    # 26/12/2026 : largeurs serrees, tout tient dans la demi-page (date d'ajout comprise)
     _accueil_tableau(vue, {"blason": st.column_config.ImageColumn("", width=30),
-                           "nom": _col("Joueur"), "poste": _col("Poste"), "club": _col("Club"),
-                           "age": _col("Âge"), "minutes": _col("Min."), "pct": _col("Score pct")},
+                           "nom": _col("Joueur", width=106), "poste": _col("Poste", width=72), "club": _col("Club", width=80),
+                           "age": _col("Âge", width=42), "pct": _col("Pct", width=42, help=tr("Percentile du Score au poste.")),
+                           **({"ajoute_le": st.column_config.DateColumn(tr("Ajouté"), format="DD/MM", width=58,
+                                                                        help=tr("Jour d'ajout dans les alertes."))}
+                              if AJOUTS_FICHIER is not None else {}), "minutes": _col("Min.", width=48)},
                      {"age": "{:.1f}", "minutes": "{:.0f}", "pct": "{:.0f}"}, "acc_alertes",
                      hauteur=_hauteur_tableau(len(vue)))
     # 14/12/2026 (Alex) : creuser au-dela des 15 premiers
@@ -10943,11 +11290,11 @@ def _accueil_listes() -> None:
                 + "</tbody><tfoot><tr><td class='acc-p'>" + _h.escape(tr("Total")) + "</td>" + pied
                 + f"<td>{int(tot.sum())}</td></tr></tfoot></table>", unsafe_allow_html=True)
     st.markdown("###### " + tr("Derniers mouvements"))
-    t = t.assign(_le=pd.to_datetime(t["modifie_le"], errors="coerce")).sort_values("_le", ascending=False).head(6)
+    t = t.assign(le=pd.to_datetime(t["modifie_le"], errors="coerce")).sort_values("le", ascending=False).head(6)
     mvts = []
     for r in t.itertuples():
         liste = tr(TRI_CATEGORIES[r.categorie][2]) if r.categorie in TRI_CATEGORIES else str(r.categorie)
-        quand = r._le.strftime("%d/%m %H:%M") if pd.notna(r._le) else ""
+        quand = r.le.strftime("%d/%m %H:%M") if pd.notna(r.le) else ""
         par = str(r.modifie_par) if pd.notna(r.modifie_par) and str(r.modifie_par) else ""
         mvts.append(f"<div class='acc-mvt'>{_ico_cat(r.categorie)}<span class='acc-badge'>{_h.escape(str(r.archetype))}"
                     f"</span><b>{_h.escape(str(r.nom))}</b><span class='acc-liste'>→ {_h.escape(liste)}</span>"
