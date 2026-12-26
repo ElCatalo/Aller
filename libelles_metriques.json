@@ -76,5 +76,9 @@
  "TIR_PRES_MAISON": "Tirs de près (score maison)",
  "TIR_MI_DISTANCE_MAISON": "Tirs à mi-distance (score maison)",
  "TIR_TETE_MAISON": "Tirs de la tête (score maison)",
- "TIR_FACE_A_FACE_MAISON": "Face-à-face avec le gardien (score maison)"
+ "TIR_FACE_A_FACE_MAISON": "Face-à-face avec le gardien (score maison)",
+ "METRES_CONDUITE_PAR_TOUCHE": "Mètres gagnés balle au pied, par ballon touché",
+ "PASSES_ELIMINATRICES": "Passes éliminant au moins un adversaire (par 90 min)",
+ "CENTRE_DANGER_LIVRE": "Centres : danger livré (chances de tir, par 90 min)",
+ "CENTRE_POINT_CHUTE": "Centres : qualité du point de chute (par rapport à l'attendu)"
 }
