@@ -50,6 +50,8 @@
  "ONE_VS_ONE_AGAINST_GK_SCORE": "Face-à-face avec le gardien",
  "OPEN_GOAL_SHOT_SCORE": "Tirs dans le but vide",
  "PACKING_XG": "Packing xG : positions de tir atteintes (par 90 min)",
+ "PACKING_XG_HORS_PENALTY": "Packing xG hors penalty : positions de tir atteintes (par 90 min)",
+ "RECEPTION_SURFACE": "Réceptions dans la surface adverse, sans les tirs (par 90 min)",
  "PASSING_ACCURACY_OVER_EXPECTED": "Précision des passes (vs attendu)",
  "PXT_BALL_WIN_DELTA_ATTACK": "Ballons gagnés offensifs (PXT)",
  "PXT_DRIBBLE_MENACE": "Dribbles progressifs (PXT)",
