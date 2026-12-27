@@ -2171,7 +2171,13 @@
 "joueur moyen": "average player",
 "ses performances": "his performances",
 "niveau de ses clubs": "level of his clubs",
-"Poids : plus la saison est récente et jouée, plus elle compte. Peu de minutes en tout : performances ramenées vers la moyenne. Niveau de Charleroi :": "Weight: the more recent and played the season, the more it counts. Few minutes overall: performances pulled towards the average. Charleroi level:"
+"Poids : plus la saison est récente et jouée, plus elle compte. Peu de minutes en tout : performances ramenées vers la moyenne. Niveau de Charleroi :": "Weight: the more recent and played the season, the more it counts. Few minutes overall: performances pulled towards the average. Charleroi level:",
+":green[**:material/arrow_upward: Élève son niveau contre les gros, cette saison**]": ":green[**:material/arrow_upward: Raises his level against the big teams, this season**]",
+":orange[**:material/arrow_downward: Moins bon contre les gros, cette saison**]": ":orange[**:material/arrow_downward: Weaker against the big teams, this season**]",
+":gray[**= Neutre face aux grosses équipes**]": ":gray[**= Neutral against the big teams**]",
+"écart net, mais il ne se répète en général pas la saison suivante.": "a clear gap, but it usually does not repeat the following season.",
+"écart trop incertain pour en tirer une conclusion.": "the gap is too uncertain to draw a conclusion.",
+"**Gros matchs** : **= neutre**": "**Big games**: **= neutral**"
 },
 "f": [
 [
@@ -3041,6 +3047,18 @@
 [
 "Joueurs **{0} à {1}** sur {2}, classés par {3}. :material/touch_app: Clique sur une ligne pour ouvrir la fiche du joueur.",
 "Players **{0} to {1}** of {2}, ranked by {3}. :material/touch_app: Click a row to open the player's profile."
+],
+[
+"**Gros matchs** : {0} contre le top du championnat, cette saison ({1} pts)",
+"**Big games**: {0} against the league's top sides, this season ({1} pts)"
+],
+[
+"Face au top, il est à **{0}** de son niveau contre les autres adversaires ({1}) : ",
+"Against the top, he is at **{0}** from his level against the other opponents ({1}): "
+],
+[
+"Dans l'absolu, face au top, il fait mieux que **{0} %** ",
+"In absolute terms, against the top, he does better than **{0}%** "
 ]
 ],
 "r": [

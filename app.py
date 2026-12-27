@@ -1955,14 +1955,14 @@ CHAMPS = f"""nom, club, competition, pays, niveau, saison, round({SC},1) AS scor
     round(score_performance,1) AS performance,
     round(ajust_age,1) AS aj_age, round(progression_credible,1) AS progression,
     round(progression_percentile,0) AS progression_pct, progression_significative AS progression_nette,
-    round(adv_ecart_haut_percentile,0) AS gros_matchs, round(opp_coef_avg,3) AS coef_adv,
+    round(opp_coef_avg,3) AS coef_adv,
     {RG} AS rang_mondial, round({PCT},1) AS percentile,
     round(base,1) AS base, round(excellence,1) AS excellence, round(fragilite,1) AS fragilite,
     pilier_fort, pilier_faible, taille_cm, n_matches_oppw AS matchs,
     position AS poste, side, round(attdef_coef_att_avg,3) AS coef_att,
     round(attdef_coef_def_avg,3) AS coef_def, round(club_rating,3) AS rating_club,
     round(competition_avg_rating,3) AS rating_ligue,
-    round(gros_matchs_delta,1) AS gros_matchs_delta, archetype AS archetype_courant,
+    archetype AS archetype_courant,
     profil_principal,
     playerId, squadId, iterationId, position"""
 # Buts et passes decisives : ajoutes a la liste SEULEMENT si la base les
@@ -3908,7 +3908,48 @@ def texte_regularite(cle: tuple) -> str | None:
     return f"{tr(mot)} {tr('(niveau par blocs de 5 matchs : de {a} à {b})').format(a=f'{r[1]:.0f}', b=f'{r[2]:.0f}')}"
 
 
-def verdict_adversaire(d, paliers: pd.DataFrame) -> tuple[str, str]:
+# 28/12/2026 (Alex) : « gros matchs » neutre par defaut. L'ancienne regle (quart du haut / du bas de l'ecart) etiquetait
+# 50 % des fiches alors que l'ecart est presque du hasard (fiabilite 0,08 ; r = 0,03 d'une saison a l'autre, 92 440 fiches,
+# ../Etude_Gros_Matchs). Etiquette seulement si l'ecart match par match depasse la marge du hasard (z >= 1,65), avec au
+# moins 5 gros matchs et 5 autres, et si le top est bien son pire (ou son meilleur) palier : environ 8 % des fiches.
+GROS_MATCHS_Z, GROS_MATCHS_MIN, GROS_MATCHS_MOYENNE = 1.65, 5, -1.2
+
+
+@st.cache_data(ttl=12 * 3600, show_spinner=False)
+def _gros_matchs_z(pid: int, sq: int, it: int, position: str, arch: str) -> float | None:
+    """Ecart de niveau (matchs contre le top - autres matchs) divise par sa marge d'erreur ; None si trop peu de matchs."""
+    if not MATCHS_F:
+        return None
+    import duckdb
+    m = duckdb.execute("""SELECT matchId, position, any_value(palier) AS palier, avg(niveau) AS niveau
+        FROM read_parquet(?, union_by_name=true) WHERE playerId = ? AND squadId = ? AND iterationId = ? AND archetype = ?
+          AND minutes >= 45 AND palier IS NOT NULL AND niveau IS NOT NULL GROUP BY 1, 2""",
+                       [[str(f) for f in MATCHS_F], pid, sq, it, arch]).df()
+    au_poste = m[m["position"].isin(HEATMAP_POSTES_FICHE.get(position, (position,)))]
+    m = (au_poste if len(au_poste) else m).groupby("matchId").agg(palier=("palier", "first"), niveau=("niveau", "mean"))
+    top, autres_ = m.loc[m["palier"] == "haut", "niveau"], m.loc[m["palier"] != "haut", "niveau"]
+    if min(len(top), len(autres_)) < GROS_MATCHS_MIN:
+        return None
+    marge = float(np.sqrt(top.var() / len(top) + autres_.var() / len(autres_)))
+    return (float(top.mean() - autres_.mean()) - GROS_MATCHS_MOYENNE) / marge if marge > 0 else None
+
+
+def sens_gros_matchs(cle: tuple, ecart, paliers: pd.DataFrame) -> str:
+    """'eleve', 'moins' ou 'neutre' (par defaut)."""
+    p = paliers.set_index("palier")["performance"]
+    if pd.isna(ecart) or not {"bas", "milieu", "haut"} <= set(p.dropna().index):
+        return "neutre"
+    z = _gros_matchs_z(int(cle[0]), int(cle[1]), int(cle[2]), str(cle[3]), str(cle[4]))
+    if z is None:
+        return "neutre"
+    if z >= GROS_MATCHS_Z and ecart > 0 and p["haut"] > max(p["bas"], p["milieu"]):
+        return "eleve"
+    if z <= -GROS_MATCHS_Z and ecart < 0 and p["haut"] < min(p["bas"], p["milieu"]):
+        return "moins"
+    return "neutre"
+
+
+def verdict_adversaire(d, paliers: pd.DataFrame, cle: tuple) -> tuple[str, str]:
     """Titre colore + phrase de lecture du niveau selon l'adversaire."""
     haut = paliers[paliers["palier"] == "haut"]
     if haut.empty or pd.isna(d.adv_ecart_haut):
@@ -3916,13 +3957,15 @@ def verdict_adversaire(d, paliers: pd.DataFrame) -> tuple[str, str]:
         return (":gray[**Pas assez de matchs pour comparer**]",
                 f"Il faut au moins {m} minutes (~{m // 90} matchs pleins) contre le top du "
                 "championnat **et** contre les autres adversaires.")
-    h, q, e = haut.iloc[0], d.adv_ecart_haut_percentile, d.adv_ecart_haut
-    if q >= 75 and e > 0:
-        titre = ":green[**:material/arrow_upward: Élève son niveau contre les gros**]"
-    elif q <= 25 and e < 0:
-        titre = ":orange[**:material/arrow_downward: Moins bon contre les gros**]"
-    else:
-        titre = ":gray[**= Même niveau quel que soit l'adversaire**]"
+    h, e = haut.iloc[0], d.adv_ecart_haut
+    titre, lecture = {
+        "eleve": (":green[**:material/arrow_upward: Élève son niveau contre les gros, cette saison**]",
+                  "écart net, mais il ne se répète en général pas la saison suivante."),
+        "moins": (":orange[**:material/arrow_downward: Moins bon contre les gros, cette saison**]",
+                  "écart net, mais il ne se répète en général pas la saison suivante."),
+        "neutre": (":gray[**= Neutre face aux grosses équipes**]",
+                   "écart trop incertain pour en tirer une conclusion."),
+    }[sens_gros_matchs(cle, e, paliers)]
     p = paliers.set_index("palier")
     detail = [(f"**{p.loc[k, 'performance']:.0f}** contre le {nom.lower()} "
                f"({p.loc[k, 'matchs']:.0f} matchs{', peu fiable' if p.loc[k, 'matchs'] < 5 else ''})")
@@ -3930,8 +3973,7 @@ def verdict_adversaire(d, paliers: pd.DataFrame) -> tuple[str, str]:
               for k, nom in PALIERS.items()]
     phrase = ("Niveau " + ", ".join(detail) + ". "
               f"Face au top, il est à **{e:+.0f}** de son niveau contre les autres adversaires "
-              f"({h.performance - e:.0f}) : un écart plus favorable que **{q:.0f} %** des joueurs "
-              f"du poste. Dans l'absolu, face au top, il fait mieux que **{h.percentile:.0f} %** "
+              f"({h.performance - e:.0f}) : {tr(lecture)} Dans l'absolu, face au top, il fait mieux que **{h.percentile:.0f} %** "
               "des joueurs du poste.")
     return titre, phrase
 
@@ -4515,7 +4557,7 @@ def section_forme(cle: tuple, d, piliers: pd.DataFrame, saison_fiche: str, compe
 def section_adversaire(cle: tuple, d, saison_fiche: str) -> None:
     st.markdown("##### :material/equalizer: Selon le niveau de l'adversaire")
     paliers = lignes_joueur("fait_adversaire", cle, "ordre")
-    titre, phrase = verdict_adversaire(d, paliers)
+    titre, phrase = verdict_adversaire(d, paliers, cle)
     st.markdown(f"{titre}  \n{phrase}")
     if _reg := texte_regularite(cle):
         st.caption(f"{tr('Régularité')} : {_reg}",
@@ -7657,7 +7699,7 @@ def _filtres_colonnes(v: pd.DataFrame):
             s = pd.to_numeric(v[c_], errors="coerce")
             if s.notna().sum() < 2 or s.min() == s.max():
                 continue
-            entier = c_ in ("minutes", "contrat_an", "gros_matchs", "rang_mondial", "cote3")
+            entier = c_ in ("minutes", "contrat_an", "rang_mondial", "cote3")
             lo, hi = (int(s.min()), int(s.max())) if entier else (float(np.floor(s.min())), float(np.ceil(s.max())))
             val = cols[i % 4].slider(lib, lo, hi, (lo, hi), key=f"tri_fcol_{c_}")
             i += 1
@@ -7945,7 +7987,7 @@ def _lignes_compactes(j, cle: tuple) -> list[str]:
     arch = cle[4]
     try:
         x = requete("""SELECT pct_part_prog_fp, pct_reussite_fp_vs_attendu_100, pct_bypassed_vs_attendu_p90,
-                adv_ecart_haut, adv_ecart_haut_percentile
+                adv_ecart_haut
             FROM v_joueurs WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?""", cle)
     except duckdb.Error:
         x = pd.DataFrame()
@@ -7971,15 +8013,18 @@ def _lignes_compactes(j, cle: tuple) -> list[str]:
     if arch == "NINE" and "pivot_score" in j.index and pd.notna(j.get("pivot_score")):
         lignes.append(f"**Pivot aérien** : {_pc(j.get('pivot_score_pct'))} · fiabilité "
                       f"{tr(str(j.get('pivot_fiabilite_classe') or '–'))}")
-    # Gros matchs : meme regle que verdict_adversaire (ecart face au top du championnat).
+    # Gros matchs : meme regle que verdict_adversaire (neutre sauf ecart net, 28/12/2026).
     if x is not None:
-        e, q = x.adv_ecart_haut, x.adv_ecart_haut_percentile
-        if pd.isna(e) or pd.isna(q):
+        e = x.adv_ecart_haut
+        if pd.isna(e):
             lignes.append("**Gros matchs** : :gray[pas assez de matchs contre le top pour comparer]")
         else:
-            v = tr(":green[**⬆ meilleur**]" if q >= 75 and e > 0 else
-                 ":orange[**⬇ moins bon**]" if q <= 25 and e < 0 else "**= même niveau**")
-            lignes.append(f"**Gros matchs** : {v} contre le top du championnat ({e:+.0f} pts)")
+            sens = sens_gros_matchs(cle, e, lignes_joueur("fait_adversaire", cle, "ordre"))
+            if sens == "neutre":
+                lignes.append("**Gros matchs** : **= neutre**")
+            else:
+                v = tr(":green[**⬆ meilleur**]" if sens == "eleve" else ":orange[**⬇ moins bon**]")
+                lignes.append(f"**Gros matchs** : {v} contre le top du championnat, cette saison ({e:+.0f} pts)")
     if _reg := texte_regularite(cle):       # 26/12/2026 (Alex)
         lignes.append(f"**{tr('Régularité')}** : {_reg}")
     return lignes
@@ -9023,7 +9068,7 @@ def _colonnes_liste(df: pd.DataFrame, liste: bool = True) -> list[str]:
             # « vs saison passée », moins utile, passe en fin de tableau.
             *[c_ for c_ in SIM_REF_COLONNES if c_.startswith("pct_sim_")], "progression",
             *[c_ for c_ in SIM_REF_COLONNES if c_.startswith("sim_")],
-            "performance", "gros_matchs", "rang_mondial", "pays", "niveau", "prog_saison"]
+            "performance", "rang_mondial", "pays", "niveau", "prog_saison"]
     if liste:
         cols += ["evalue", "note", "origine", "classe_le"]
     return [c_ for c_ in cols if c_ in df]
@@ -9080,7 +9125,6 @@ def _config_colonnes_liste(serre: bool = False) -> dict:
                                                          "meilleur). Recalculé quand on change les poids de l'âge ou "
                                                          "du niveau du club."),
         "profil_principal": st.column_config.TextColumn("Profil RCSC", width=w["profil"]),
-        "gros_matchs": st.column_config.NumberColumn("Gros matchs"),
         "progression": st.column_config.NumberColumn("Progression", format="%+.1f"),
         "prog_saison": st.column_config.NumberColumn("vs saison passée", format="%+.1f",
             help="Performance de cette saison moins celle de la saison passée au même poste, niveau du club et âge pris en "
@@ -9919,7 +9963,7 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
             effectif, hide_index=True, width="stretch", height=430, key="effectif",
             on_select="rerun", selection_mode="single-row",
             column_order=["nom", "poste", "archetype_courant", "profil_principal", "score", "age", "minutes",
-                          "pied_fort", "performance", "progression", "gros_matchs"],
+                          "pied_fort", "performance", "progression"],
             column_config={"score": st.column_config.ProgressColumn(
                 lecture, min_value=SC_MIN, max_value=SC_MAX, format=SC_FMT),
                 "archetype_courant": st.column_config.TextColumn("Archétype"),
@@ -10034,7 +10078,7 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
                        + _colonnes_pivot + _colonnes_cpa + _colonnes_sck if c_ == "pied_fort" else [c_])
         _ordre += ["aj_niveau", "aj_age", "aj_traduction", "coef_adv"]
         _cfg_liste = {k: v for k, v in _config_colonnes_liste(serre=True).items()
-                      if k not in ("gros_matchs", "progression")}   # aides du scouting gardees pour ces deux-la
+                      if k != "progression"}   # aide du scouting gardee
         _g_liste, _d_liste = st.columns([1.12, 1], gap="medium") if _a_cote else (st.container(), None)
         if _a_cote:
             _ordre = ["nom", *(["archetype_courant", "saison"] if RECHERCHE else []), "club", "age", "minutes", "score",
@@ -10110,7 +10154,6 @@ with ({"trier": sous_trier, "alerte": sous_alerte, "listes": sous_listes}[TRI_VU
                 "corr_profil": st.column_config.ProgressColumn(
                     "Correspondance", min_value=0, max_value=100, format="%.0f", width=LARG_SERREES["profil"],
                     help="Ressemblance au profil (0-100) : un style, pas un niveau."),
-                "gros_matchs": st.column_config.NumberColumn("Gros matchs", help="Écart de niveau entre ses matchs contre le top du championnat et ses autres matchs, en percentile du poste : 75+ = élève son niveau contre les gros, 25- = baisse. Détail dans la fiche."),
                 "progression": st.column_config.NumberColumn("Progression", help="Évolution estimée (points de niveau) entre ses derniers matchs et le reste de la saison, dès 675 min. Moins il a joué, plus elle est ramenée vers zéro. Au-delà de ±3 = changement notable. Courbe dans la fiche."),
                 "coef_adv": st.column_config.NumberColumn("Coef adv.", help="Coefficient adversaire moyen : >1 = calendrier plus dur que son club"),
                 **_cfg_liste,   # 05/12/2026 : largeurs et libelles des Listes (resserres) l'emportent
