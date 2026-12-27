@@ -9018,11 +9018,12 @@ def _colonnes_liste(df: pd.DataFrame, liste: bool = True) -> list[str]:
     cols = ["choisir", "nom", *feux_cols, "age", "blason", "club", "competition", "saison", "score", "percentile",
             "score_v8" if SC_COTE else "cote3", "profil_principal",
             ("score_v8" if SC == "qualite_actuelle" else "qualite"), "contrat_fin", "minutes", "pied_fort",
-            # 17/12/2026 (Alex) : apres « Pied fort », la progression, puis le(s) percentile(s) de similarite a
-            # nos joueurs du poste (P. <ref>), puis les scores de similarite (Sim. <ref>).
-            "progression", "prog_saison", *[c_ for c_ in SIM_REF_COLONNES if c_.startswith("pct_sim_")],
+            # 27/12/2026 (Alex) : juste apres « Pied fort », le(s) percentile(s) de similarite a nos joueurs du poste
+            # (P. <ref>), visibles sans defiler ; puis la progression et les scores de similarite (Sim. <ref>).
+            # « vs saison passée », moins utile, passe en fin de tableau.
+            *[c_ for c_ in SIM_REF_COLONNES if c_.startswith("pct_sim_")], "progression",
             *[c_ for c_ in SIM_REF_COLONNES if c_.startswith("sim_")],
-            "performance", "gros_matchs", "rang_mondial", "pays", "niveau"]
+            "performance", "gros_matchs", "rang_mondial", "pays", "niveau", "prog_saison"]
     if liste:
         cols += ["evalue", "note", "origine", "classe_le"]
     return [c_ for c_ in cols if c_ in df]
