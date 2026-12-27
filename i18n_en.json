@@ -2087,6 +2087,7 @@
 "Passes éliminant au moins un adversaire (par 90 min)": "Passes bypassing at least one opponent (per 90 min)",
 "Centres : danger livré (chances de tir, par 90 min)": "Crosses: danger delivered (shot chances, per 90 min)",
 "Packing xG hors penalty : positions de tir atteintes (par 90 min)": "Packing xG excluding penalties: shooting positions reached (per 90 min)",
+"xA, penalty obtenu compté 0,25 (par 90 min)": "xA, penalty won counted as 0.25 (per 90 min)",
 "Réceptions dans la surface adverse, sans les tirs (par 90 min)": "Receptions in the opponent box, shots excluded (per 90 min)",
 "Centres : qualité du point de chute (par rapport à l'attendu)": "Crosses: landing-spot quality (versus expected)",
 "Tirs à mi-distance (score maison)": "Mid-range shots (in-house score)",

@@ -23,6 +23,7 @@
  "DIAGONAL_PASS_SCORE_CORR": "Passe diagonale (pertes rapportées aux passes)",
  "DRIBBLE_SCORE": "Dribble",
  "EXPECTED_GOAL_ASSISTS": "xA (xG des tirs issus de ses passes)",
+ "XGA_PENALTY_AJUSTE": "xA, penalty obtenu compté 0,25 (par 90 min)",
  "EXPECTED_SHOT_ASSISTS": "Passes menant à un tir (xSA)",
  "GK_CAUGHT_AND_PUNCHED_HIGH_BALLS_PERCENT": "Ballons aériens captés ou boxés (%)",
  "GK_CAUGHT_HIGH_BALLS_PERCENT": "Ballons aériens captés (%)",
