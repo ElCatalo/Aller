@@ -2177,7 +2177,8 @@
 ":gray[**= Neutre face aux grosses équipes**]": ":gray[**= Neutral against the big teams**]",
 "écart net, mais il ne se répète en général pas la saison suivante.": "a clear gap, but it usually does not repeat the following season.",
 "écart trop incertain pour en tirer une conclusion.": "the gap is too uncertain to draw a conclusion.",
-"**Gros matchs** : **= neutre**": "**Big games**: **= neutral**"
+"**Gros matchs** : **= neutre**": "**Big games**: **= neutral**",
+"Attendu : note moyenne du poste dans une équipe comparable au sein de son championnat (niveau face aux adversaires, solidité, possession, présence dans le camp adverse). Une équipe dominante laisse moins de ballons à récupérer.": "Expected: average rating for the position in a comparable team within its league (level against opponents, defensive solidity, possession, presence in the opposition half). A dominant team leaves fewer balls to win back."
 },
 "f": [
 [

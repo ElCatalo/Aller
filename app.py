@@ -1543,8 +1543,8 @@ def _textes_recuperation(cr) -> "tuple[str, str, str, str] | None":
     if pd.notna(cr["proj_charleroi"]) and not meme_club:
         proj = f"{tr('Récupération projetée à Charleroi')}{dp}{n(cr['proj_charleroi'])}"
     beta = {"CB": 37, "FB": 49, "SIX": 47, "EIGHT": 47}.get(str(cr["archetype"]), 40)
-    aide = (tr("Attendu : note moyenne du poste dans une équipe aussi dominante et solide (comparée à son championnat). "
-               "Une équipe dominante laisse moins de ballons à récupérer.") + " "
+    aide = (tr("Attendu : note moyenne du poste dans une équipe comparable au sein de son championnat (niveau face aux adversaires, "
+               "solidité, possession, présence dans le camp adverse). Une équipe dominante laisse moins de ballons à récupérer.") + " "
             + tr("Projetée à Charleroi : attendu dans le contexte actuel du RSC Charleroi + {p} % de l'écart (la part "
                  "qui se retrouve après un changement de club), à niveau de championnat égal.").replace("{p}", str(beta))
             + " " + tr("Ne modifie pas la note."))
