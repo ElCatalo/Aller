@@ -1948,34 +1948,6 @@ with st.sidebar.expander(":material/tune: Poids de l'âge et du niveau" + (" · 
               width="stretch")
 
 
-def percentile_jpl(score, arch: str, col: str | None = None) -> tuple[float | None, int, int]:
-    """28/12/2026 (Alex) : place d'un score parmi les joueurs de JPL du meme poste (archetype), saison en cours :
-    (percentile, rang, effectif). Meme formule que les autres percentiles (rang moyen / effectif) ; un joueur d'un
-    autre championnat est situe parmi eux sans y entrer. Suit la lecture active et les poids age / niveau."""
-    if pd.isna(score):
-        return None, 0, 0
-    d = requete(f"""SELECT saison, round({col or SC}, 1) AS s FROM v_joueurs
-        WHERE competition = 'Jupiler Pro League' AND archetype = ?""", (str(arch),))
-    d = d[d["saison"] == d["saison"].max()]["s"].dropna().to_numpy(dtype=float) if len(d) else np.array([])
-    if len(d) < 10:                        # base des jeunes, ou debut de saison
-        return None, 0, 0
-    v = round(float(score), 1)
-    egal = int((d == v).sum())
-    pct = 100 * ((d < v).sum() + (egal + 1) / 2 * (egal > 0)) / len(d)
-    return float(pct), int((d > v).sum()) + 1, len(d)
-
-
-def case_percentile_jpl(j) -> tuple[str, str, str | None, str]:
-    """(libelle, valeur, precision, aide) de la case « Percentile JPL » des fiches ; le score reste dans l'aide."""
-    p, rg, n = percentile_jpl(j.score, j.archetype_courant)
-    if p is None:
-        return "Percentile JPL", "—", None, tr("Pas assez de joueurs de JPL à ce poste dans cette base.")
-    aide = tr("Place parmi les {n} joueurs de JPL du même poste cette saison (400 minutes et plus) : 100 = meilleur, "
-              "50 = médiane. Un joueur d'un autre championnat est situé parmi eux.").format(n=n)
-    return ("Percentile JPL", f"{p:.0f}", tr("rang {r} sur {n}").format(r=rg, n=n),
-            f"{aide} {tr(COURT)} : {n_(j.score, SC_PY)}.")
-
-
 CHAMPS = f"""nom, club, competition, pays, niveau, saison, round({SC},1) AS score,
     round(qualite_actuelle,1) AS qualite, round(score,1) AS score_v8,
     round(ajust_traduction,1) AS aj_traduction, round(ajust_niveau,1) AS aj_niveau,
@@ -6687,15 +6659,19 @@ def carte_joueur(j, extra=None) -> None:
     # Le rang mondial s'affiche sous la lecture active, quelle qu'elle soit.
     _rang = f"rang mondial {int(j.rang_mondial)}" if pd.notna(j.rang_mondial) else None
     _pen = j.buts_penalty if _avec_buts and pd.notna(j.buts_penalty) else 0
-    # 28/12/2026 (Alex) : percentiles en tete, le Score brut passe dans l'aide et dans « Détail du calcul du score ».
-    _mets = [case_percentile_jpl(j)]
+    _mets = [
+        ("Score", n_(j.score_v8), _rang if SC == "score" else None,
+         LECTURES["Score (performance + niveau + âge)"]["aide"]),
+        ("Qualité actuelle", n_(j.qualite), _rang if SC == "qualite_actuelle" else None,
+         LECTURES["Qualité actuelle (niveau JPL)"]["aide"]),
+    ]
     # 07/12/2026 (Alex) : la case « Score hors âge » est remplacée par le percentile
     # au poste (archétype, toutes ligues) de la lecture active ; le Score sans l'âge
     # reste détaillé dans l'explication sous les cases.
     if "percentile" in j.index and pd.notna(j.percentile):
-        _mets.append(("Percentile toutes ligues", n_(j.percentile, "{:.0f}"), _rang,
+        _mets.append(("Percentile du poste", n_(j.percentile, "{:.0f}"),
+                      _rang if SC == "score_sans_age" else None,
                       "Percentile du joueur à ce poste, toutes ligues."))
-    _mets.append(("Qualité actuelle", n_(j.qualite), None, LECTURES["Qualité actuelle (niveau JPL)"]["aide"]))
     # 22/12/2026 (Alex) : titularisations / entrees en jeu dans la case Minutes
     # (feuilles de match : T = titulaire, E = entre en jeu ; club et saison de la fiche)
     _delta_min, _aide_min = f"{n_(j.matchs, '{:.0f}')} matchs", None
@@ -8595,11 +8571,9 @@ def fiche_resume(j, ctx: str, m=None) -> None:
             if est_speciale(j.position):                       # 24/12/2026 (Alex, cas Ikanga)
                 st.markdown(f":material/star: **{lib_speciale(j.position).upper()}**")
         # Les trois cases de tete, un cran plus grandes que les autres (CSS st-key-tri_tete_).
-        _rg = f"rang {int(j.rang_mondial)}" if pd.notna(j.rang_mondial) else None
-        tete = [(t2, SC_LIB, n_(j.score, SC_PY), _rg, LECTURES[lecture]["aide"]) if SC_COTE
-                else (t2, *case_percentile_jpl(j)),                      # 28/12/2026 (Alex) : plus de score brut
-                (t3, "Percentile" if SC_COTE else "Toutes ligues", n_(j.percentile, "{:.0f}"),
-                 "du poste" if SC_COTE else _rg,
+        tete = [(t2, SC_LIB, n_(j.score, SC_PY),
+                 f"rang {int(j.rang_mondial)}" if pd.notna(j.rang_mondial) else None, LECTURES[lecture]["aide"]),
+                (t3, "Percentile" if SC_COTE else "Percentile saison", n_(j.percentile, "{:.0f}"), "du poste",
                  "Percentile du joueur à ce poste, toutes ligues."),
                 (t4, "Performance", n_(j.performance), None,
                  "Performance terrain seule, sans l'ajustement du niveau du club ni de l'âge.")]
@@ -8737,11 +8711,8 @@ def _cmp_tableau(js: list) -> tuple[pd.DataFrame, pd.DataFrame]:
     # Score, percentile, performance, rang et piliers sont calcules dans le poste : ▲ seulement a poste egal.
     meme_poste = len({j.archetype_courant for j in js}) == 1
     sens = +1 if meme_poste else None
-    if SC_COTE:
-        ajouter(SC_LIB, [j.score for j in js], sens, SC_PY, ech=(20, 60))
-    else:                                  # 28/12/2026 (Alex) : percentile JPL a la place du score
-        ajouter("Percentile JPL", [percentile_jpl(j.score, j.archetype_courant)[0] for j in js], sens, ech=(5, 15))
-    ajouter("Percentile" if SC_COTE else "Percentile toutes ligues", [j.percentile for j in js], sens, ech=(5, 15))
+    ajouter(SC_LIB, [j.score for j in js], sens, SC_PY, ech=(20, 60) if SC_COTE else (2, 6))
+    ajouter("Percentile saison", [j.percentile for j in js], sens, ech=(5, 15))
     ajouter("Performance", [j.performance for j in js], sens, "{:.1f}", ech=(2, 6))
     ajouter("Qualité actuelle", [j.get("qualite") for j in js], sens, "{:.1f}", ech=(2, 6))
     # rang : ecart en log2 (0,5 = rang 1,4 fois meilleur que la moyenne, 1,5 = 2,8 fois)
@@ -11643,8 +11614,7 @@ def _mini_case(col, titre: str, j, num: int) -> None:
             st.markdown(f"<div class='mini-case' title='{tr(titre)}'>{abr}</div><div class='mini-vide'>—</div>",
                         unsafe_allow_html=True)
             return
-        _p = percentile_jpl(j.score, j.archetype, "score")[0]          # 28/12/2026 (Alex) : percentile JPL
-        st.markdown(f"<div class='mini-case' title='{tr(titre)}'>{abr} · <b>{'—' if _p is None else f'{_p:.0f}'}</b></div>",
+        st.markdown(f"<div class='mini-case' title='{tr(titre)}'>{abr} · <b>{n_(j.score, '{:.0f}')}</b></div>",
                     unsafe_allow_html=True)
         if st.button(str(j.nom), key=f"acc_mini_{_k}_{int(j.playerId)}", type="tertiary", width="stretch",
                      help=f"{j.archetypes} · {COURT} {n_(j.score, '{:.1f}')} · "
@@ -11664,8 +11634,8 @@ def _accueil_effectif() -> None:
     if eff.empty:
         st.caption(tr("Aucun joueur du RSC Charleroi dans cette base."))
         return
-    st.caption(tr("Saison {s} : le joueur le plus utilisé à chaque poste, avec son percentile parmi les joueurs de JPL "
-                  "du poste. Clique sur un nom pour ouvrir sa fiche.").format(s=saison))
+    st.caption(tr("Saison {s} : le joueur le plus utilisé à chaque poste. Clique sur un nom pour ouvrir "
+                  "sa fiche.").format(s=saison))
     st.markdown(_CSS_MINI, unsafe_allow_html=True)
     with st.container(key="terrain_mini"):
         pris: set = set()
