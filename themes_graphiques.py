@@ -82,6 +82,31 @@ KPI_BRUTS = (
 )
 
 
+# 29/12/2026 : pressions ramenees au ballon adverse (meme idee que la V10) : pressions du match x touches adverses moyennes du championnat
+# / touches adverses de ce match. Calculee ici, a partir des caches match_kpis_, pour tous les postes ; sans coefficient d'adversaire.
+CALCULES = ["INTENSITE_PRESSIONS"]
+
+
+def _facteur_intensite(cache_dir, it: int) -> "pd.DataFrame | None":
+    """playerId, squadId, position -> intensite / nombre de pressions sur la saison. None si le cache par match manque."""
+    f = Path(cache_dir) / f"match_kpis_{it}.pkl"
+    if not f.exists():
+        return None
+    try:
+        m = pd.read_pickle(f)[["matchId", "playerId", "squadId", "position", "NUMBER_OF_PRESSES", "OFFENSIVE_TOUCHES"]]
+    except Exception:                                       # cache illisible ou ancien format
+        return None
+    m = m[m["playerId"] != -1].copy()
+    for c in ("playerId", "squadId", "NUMBER_OF_PRESSES", "OFFENSIVE_TOUCHES"):
+        m[c] = pd.to_numeric(m[c], errors="coerce")
+    adverses = m.groupby("matchId")["OFFENSIVE_TOUCHES"].transform("sum") - m.groupby(["matchId", "squadId"])["OFFENSIVE_TOUCHES"].transform("sum")
+    adverses = adverses.where(adverses > 100)
+    m["i"] = m["NUMBER_OF_PRESSES"] * (adverses.groupby([m["matchId"], m["squadId"]]).first().mean() / adverses).fillna(1.0)
+    g = m.groupby(["playerId", "squadId", "position"], as_index=False)[["i", "NUMBER_OF_PRESSES"]].sum()
+    g["facteur"] = g["i"] / g["NUMBER_OF_PRESSES"].where(g["NUMBER_OF_PRESSES"] > 0)
+    return g[["playerId", "squadId", "position", "facteur"]]
+
+
 # ------------------------------------------------------------------ construction (db_build.py)
 def construire(cache_dir, cles: pd.DataFrame, merge_positions, postes_voisins: dict,
                log=print) -> pd.DataFrame:
@@ -117,15 +142,20 @@ def construire(cache_dir, cles: pd.DataFrame, merge_positions, postes_voisins: d
             k[c] = pd.to_numeric(k[c], errors="coerce")
         k = k.dropna(subset=["playerId", "squadId"]).drop_duplicates(["playerId", "squadId", "position"])
         k["iterationId"] = it
+        fac = _facteur_intensite(cache_dir, it)             # 29/12/2026
+        k["INTENSITE_PRESSIONS"] = np.nan
+        if fac is not None and "NUMBER_OF_PRESSES" in k.columns:
+            k = k.drop(columns="INTENSITE_PRESSIONS").merge(fac, on=["playerId", "squadId", "position"], how="left")
+            k["INTENSITE_PRESSIONS"] = k["NUMBER_OF_PRESSES"] * k.pop("facteur").where(k["NUMBER_OF_PRESSES"] > 0, 1.0)
         morceaux.append(k)
     if not morceaux:
         log("  [info] aucun cache kpis_*.pkl : pas d'onglet Graphiques")
-        return pd.DataFrame(columns=CLES + ["minutes_kpi"] + KPI_BRUTS)
+        return pd.DataFrame(columns=CLES + ["minutes_kpi"] + KPI_BRUTS + CALCULES)
     brut = pd.concat(morceaux, ignore_index=True)
     for c in KPI_BRUTS:                                     # KPI absent d'un vieux cache : vide
         if c not in brut.columns:
             brut[c] = np.nan
-    brut = brut[CLES + ["playDuration"] + KPI_BRUTS]
+    brut = brut[CLES + ["playDuration"] + KPI_BRUTS + CALCULES]
     fusion = merge_positions(brut, CLES)                    # DM + CM -> DEFENSE_CENTRAL_MIDFIELD
     voisins = []
     for nom, postes in postes_voisins.items():
@@ -142,14 +172,14 @@ def construire(cache_dir, cles: pd.DataFrame, merge_positions, postes_voisins: d
     tout = tout.drop(columns=["playDuration"])
     # 3 chiffres significatifs (decimales selon l'ordre de grandeur du 9e decile de la colonne) :
     # mesure du 07/12/2026, 59 -> 33 Mo dans DuckDB, sans effet visible sur un nuage de points.
-    for col in KPI_BRUTS + ["minutes_kpi"]:
+    for col in KPI_BRUTS + CALCULES + ["minutes_kpi"]:
         q = float(pd.to_numeric(tout[col], errors="coerce").abs().quantile(0.9) or 0)
         dec = int(np.clip(3 - np.floor(np.log10(q)), 1, 4)) if q > 0 else 3
         tout[col] = tout[col].astype("float64").round(dec).astype("float32")
     tout = tout.sort_values(["iterationId", "position", "playerId"]).reset_index(drop=True)
     log(f"  {TABLE} : {len(tout):,} lignes sur {len(c):,} joueurs-saisons-postes ({len(tout) / max(len(c), 1):.0%}),"
         f" {len(morceaux)} championnats-saisons lus, {sans} caches illisibles".replace(",", " "))
-    return tout[CLES + ["minutes_kpi"] + KPI_BRUTS]
+    return tout[CLES + ["minutes_kpi"] + KPI_BRUTS + CALCULES]
 
 
 # ------------------------------------------------------------------ métriques

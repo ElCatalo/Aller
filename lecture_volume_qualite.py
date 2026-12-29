@@ -58,6 +58,24 @@ def _attendu(d, moy):
     return sum(_s(d, f"SUCCESSFUL_PASSES{A}{p}") * moy[p] for p in PASSES)
 
 
+# Duels aériens (29/12/2026, Alex) : quantités séparées, réussite commune à tous les duels. Une moitié de saison donne trop peu de duels
+# de chaque type ; réunis, la réussite se répète un peu mieux (Etude_Qualite_Performance/75). Chaque type est comparé à sa propre
+# moyenne au poste, car un duel défensif se gagne plus souvent. La réussite n'est écrite qu'une fois, sur le pilier principal du poste.
+AERIENS = {"aerien_defensif": "DEF", "aerien_offensif": "OFF"}
+AER_PRINCIPAL = {"NINE": "aerien_offensif", "WG": "aerien_offensif", "TEN": "aerien_offensif"}      # ailleurs : aerien_defensif
+
+
+def _duels(d, t):
+    """gagnés, disputés (par 90 minutes)."""
+    return _s(d, f"WON_AERIAL_DUELS_{t}"), _s(d, f"WON_AERIAL_DUELS_{t}", f"LOST_AERIAL_DUELS_{t}")
+
+
+def _duels_tous(d, moy):
+    """Duels gagnés au-dessus de l'attendu (attendu = moyenne du poste pour chaque type), duels disputés."""
+    (wd, nd), (wo, no) = _duels(d, "DEF"), _duels(d, "OFF")
+    return wd + wo - nd * moy["DEF"] - no * moy["OFF"], nd + no
+
+
 # pilier -> v : volume ; q : (numérateur, dénominateur) de la qualité ; r : (numérateur, dénominateur) de la réussite ;
 #   den : nombre d'actions sous la qualité ; mini : nombre minimum sur la saison ; sens -1 : moins = mieux ;
 #   noms FR / EN : actions, qualité, réussite ; fmt : écriture de la qualité.
@@ -107,15 +125,17 @@ PILIERS = {
         fr=("ballons récupérés", "adversaires éliminés par ballon récupéré", "duels défensifs gagnés"),
         en=("ball wins", "opponents removed per ball win", "defensive duels won")),
     "pressing": dict(
-        # Pas de qualité : les récupérations par pressing baissent mécaniquement quand on presse beaucoup (lien -0,7).
-        v=lambda d: _s(d, "NUMBER_OF_PRESSES"), q=None, mini=0, fmt="", fr=("pressings", "", ""), en=("pressures", "", "")),
+        # Pas de réussite : les récupérations par pressing baissent mécaniquement quand on presse beaucoup (lien -0,7).
+        # Intensité (29/12/2026, Alex) : pressings ramenés au ballon adverse, colonne calculée par themes_graphiques.py.
+        v=lambda d: _s(d, "NUMBER_OF_PRESSES"), q=lambda d: (_s(d, "INTENSITE_PRESSIONS"), _s(d, "NUMBER_OF_PRESSES") * 0 + 1), mini=60, fmt=".1f",
+        fr=("pressings", "", ""), en=("pressures", "", "")),
     "aerien_defensif": dict(
         v=lambda d: _s(d, "WON_AERIAL_DUELS_DEF", "LOST_AERIAL_DUELS_DEF"),
-        q=lambda d: (_s(d, "WON_AERIAL_DUELS_DEF"), _s(d, "WON_AERIAL_DUELS_DEF", "LOST_AERIAL_DUELS_DEF")), mini=20, fmt="%",
+        q="aerien", mini=20, fmt="%",
         fr=("duels aériens défensifs", "duels gagnés", ""), en=("defensive aerial duels", "duels won", "")),
     "aerien_offensif": dict(
         v=lambda d: _s(d, "WON_AERIAL_DUELS_OFF", "LOST_AERIAL_DUELS_OFF"),
-        q=lambda d: (_s(d, "WON_AERIAL_DUELS_OFF"), _s(d, "WON_AERIAL_DUELS_OFF", "LOST_AERIAL_DUELS_OFF")), mini=20, fmt="%",
+        q="aerien", mini=20, fmt="%",
         fr=("duels aériens offensifs", "duels gagnés", ""), en=("offensive aerial duels", "duels won", "")),
     "securite_balle": dict(
         v=lambda d: _s(d, "OFFENSIVE_TOUCHES"), q=lambda d: (100 * _s(d, "BALL_LOSS_NUMBER"), _s(d, "OFFENSIVE_TOUCHES")), mini=300, fmt=".1f", sens=-1,
@@ -128,7 +148,7 @@ PILIERS["recuperation"] = PILIERS["interventions"]
 _DBL_FR, _DBL_EN = ", défenseurs comptés double", ", defenders counted twice"
 _REC = lambda fr, en: ((fr, ("Qualité", "{x} adversaire{s} éliminé{s} par réception" + _DBL_FR), None),
                        (en, ("Quality", "{x} opponents bypassed per reception" + _DBL_EN), None))
-_AER = lambda fr, en: ((fr, ("Réussite", "{x} de duels gagnés"), None), (en, ("Success", "{x} of duels won"), None))
+_AER = lambda fr, en: ((fr, ("Réussite", "{x} de duels aériens gagnés, défensifs et offensifs réunis"), None), (en, ("Success", "{x} of aerial duels won, defensive and offensive combined"), None))
 TEXTES = {
     "progression_passe": (("passe{s} réussie{s}", ("Qualité", ""), ("Précision", "")), ("completed passes", ("Quality", ""), ("Accuracy", ""))),
     "progression_dribble": (
@@ -146,7 +166,8 @@ TEXTES = {
                  ("non-penalty shots", ("Quality", "{x} xG per shot, penalties excluded"), None)),
     "interventions": (("ballon{s} récupéré{s}", ("Qualité", "{x} adversaire{s} éliminé{s} par ballon récupéré"), ("Réussite", "{x} de duels défensifs gagnés")),
                       ("ball wins", ("Quality", "{x} opponents removed per ball win"), ("Success", "{x} of defensive duels won"))),
-    "pressing": (("pressing{s}", None, None), ("pressures", None, None)),
+    "pressing": (("pressing{s}", ("Intensité", "{x} pressings par 90 min, à temps de ballon adverse égal"), None),
+                 ("pressures", ("Intensity", "{x} pressures per 90 min, at equal opponent possession"), None)),
     "aerien_defensif": _AER("duel{s} aérien{s} défensif{s} disputé{s}", "defensive aerial duels contested"),
     "aerien_offensif": _AER("duel{s} aérien{s} offensif{s} disputé{s}", "offensive aerial duels contested"),
     "securite_balle": (("ballon{s} touché{s}", ("Pertes", "{x} ballon{s} perdu{s} pour 100 touches"), None),
@@ -164,9 +185,10 @@ MOTS = {p: (f"peu d'{_ELIM_FR}{a}", f"beaucoup d'{_ELIM_FR}{a}", f"few {_ELIM_EN
 MOTS |= {"centre": ("peu de défenseurs éliminés par centre", "beaucoup de défenseurs éliminés par centre", "few defenders bypassed per cross", "many defenders bypassed per cross"),
          "creation": ("des occasions offertes peu dangereuses", "des occasions offertes dangereuses", "low-danger chances created", "dangerous chances created"),
          "finition": ("des occasions peu dangereuses", "des occasions dangereuses", "low-quality chances", "high-quality chances"),
-         "aerien_defensif": ("peu de duels gagnés", "beaucoup de duels gagnés", "few of them won", "many of them won"),
+         "aerien_defensif": ("faible réussite sur l'ensemble de ses duels aériens", "bonne réussite sur l'ensemble de ses duels aériens", "low success across all his aerial duels", "good success across all his aerial duels"),
          "securite_balle": ("beaucoup de pertes", "peu de pertes", "many losses", "few losses")}
 MOTS["aerien_offensif"] = MOTS["aerien_defensif"]
+MOTS["pressing"] = ("une intensité faible", "une intensité forte", "low intensity", "high intensity")
 
 # Répétition de la qualité par poste (54_fiabilite_lecture.py, 29/12/2026).
 FIABILITE: dict[str, dict[str, float]] = {
@@ -176,14 +198,15 @@ FIABILITE: dict[str, dict[str, float]] = {
     "reception_large": {"CB": 0.32, "FB": 0.68, "SIX": 0.55, "EIGHT": 0.55, "NINE": 0.59, "TEN": 0.64, "WG": 0.58},
     "finition": {"CB": 0.26, "FB": 0.44, "SIX": 0.51, "EIGHT": 0.51, "NINE": 0.34, "TEN": 0.34, "WG": 0.36},
     "interventions": {"CB": 0.39, "FB": 0.5, "SIX": 0.56, "EIGHT": 0.56, "NINE": 0.26, "TEN": 0.38, "WG": 0.3},
-    "aerien_defensif": {"CB": 0.25, "FB": 0.2, "SIX": 0.22, "EIGHT": 0.22},
-    "aerien_offensif": {"CB": 0.13, "FB": 0.28, "SIX": 0.22, "EIGHT": 0.22, "NINE": 0.44, "WG": 0.23},
+    "aerien_defensif": {"CB": 0.22, "FB": 0.21, "SIX": 0.22, "EIGHT": 0.22, "NINE": 0.46, "TEN": 0.27, "WG": 0.24},      # réussite sur tous les duels
+    "aerien_offensif": {"CB": 0.22, "FB": 0.21, "SIX": 0.22, "EIGHT": 0.22, "NINE": 0.46, "TEN": 0.27, "WG": 0.24},      # réussite sur tous les duels
     "securite_balle": {"CB": 0.76, "FB": 0.78, "SIX": 0.8, "EIGHT": 0.8, "NINE": 0.68, "TEN": 0.8, "WG": 0.75},
     "recuperation": {"CB": 0.39, "FB": 0.5, "SIX": 0.56, "EIGHT": 0.56, "NINE": 0.26, "TEN": 0.38, "WG": 0.3},
     "centre": {"FB": 0.05, "SIX": 0.04, "EIGHT": 0.04, "WG": 0.08},
     "creation": {"FB": 0.25, "SIX": 0.23, "EIGHT": 0.23, "NINE": 0.27, "TEN": 0.17, "WG": 0.23},
     "reception_box": {"NINE": 0.23, "WG": 0.14},
     "reception_profondeur": {"NINE": 0.21, "WG": 0.11},
+    "pressing": {"CB": 0.62, "FB": 0.59, "SIX": 0.61, "EIGHT": 0.61, "NINE": 0.66, "TEN": 0.64, "WG": 0.61},      # intensité (74_fiabilite_intensite.py)
 }
 
 
@@ -199,7 +222,7 @@ def colonnes() -> list[str]:
     e = _Espion()
     for p in PILIERS.values():
         p["v"](e)
-        (_attendu(e, dict.fromkeys(PASSES, 1.0)), [_elim(e, x) for x in PASSES]) if p["q"] == "attendu" else p["q"] and p["q"](e)
+        (_attendu(e, dict.fromkeys(PASSES, 1.0)), [_elim(e, x) for x in PASSES]) if p["q"] == "attendu" else _duels_tous(e, dict(DEF=0.5, OFF=0.5)) if p["q"] == "aerien" else p["q"] and p["q"](e)
         if "r" in p:
             p["r"](e)
     return vus
@@ -207,7 +230,11 @@ def colonnes() -> list[str]:
 
 def moyennes_passes(pool: pd.DataFrame) -> dict[str, float]:
     m = pd.to_numeric(pool["minutes_kpi"], errors="coerce").fillna(0)
-    return {p: float((_elim(pool, p) * m).sum() / max((_s(pool, f"SUCCESSFUL_PASSES{A}{p}") * m).sum(), 1e-9)) for p in PASSES}
+    o = {p: float((_elim(pool, p) * m).sum() / max((_s(pool, f"SUCCESSFUL_PASSES{A}{p}") * m).sum(), 1e-9)) for p in PASSES}
+    for t in AERIENS.values():      # part de duels aériens gagnés au poste, par type
+        w, n = _duels(pool, t)
+        o[t] = float((w * m).sum() / max((n * m).sum(), 1e-9))
+    return o
 
 
 def valeurs(d: pd.DataFrame, pilier: str, moy: dict[str, float], part: float = 1.0) -> pd.DataFrame:
@@ -215,8 +242,8 @@ def valeurs(d: pd.DataFrame, pilier: str, moy: dict[str, float], part: float = 1
     p, m = PILIERS[pilier], pd.to_numeric(d["minutes_kpi"], errors="coerce") / 90
     v = p["v"](d)
     vide = pd.Series(np.nan, index=d.index)
-    num, den = (sum(_elim(d, x) for x in PASSES), _attendu(d, moy)) if p["q"] == "attendu" else p["q"](d) if p["q"] else (vide, vide)
-    o = pd.DataFrame({"v": v, "n": v * m, "q": num / den.where(den > 0)}, index=d.index)
+    num, den = (sum(_elim(d, x) for x in PASSES), _attendu(d, moy)) if p["q"] == "attendu" else _duels_tous(d, moy) if p["q"] == "aerien" else p["q"](d) if p["q"] else (vide, vide)
+    o = pd.DataFrame({"v": v, "n": (den if p["q"] == "aerien" else v) * m, "q": num / den.where(den > 0)}, index=d.index)
     o.loc[o["n"] < part * p["mini"], "q"] = np.nan      # part 0,5 : lecture d'un joueur, prudente sous le minimum
     if "r" in p:
         a, b = p["r"](d)
@@ -278,6 +305,11 @@ def lire(ligne: pd.DataFrame, ref: dict, piliers, arch: str, en: bool = False) -
         cv = _centile(x["v"], t["v"])
         if cv is None:
             continue
+        aer = p in AERIENS
+        principal = AER_PRINCIPAL.get(arch, "aerien_defensif")
+        renvoi = aer and p != principal and principal in piliers      # réussite déjà écrite sur l'autre pilier aérien
+        if renvoi:
+            x["q"] = np.nan
         cq, cr = _centile(x["q"], t["q"], d.get("sens", 1)), _centile(x["r"], t["r"])
         fia = FIABILITE.get(p, {}).get(arch)
         peu = bool(cq is not None and x["n"] < d["mini"])      # assez pour donner la qualité, pas pour conclure
@@ -291,7 +323,7 @@ def lire(ligne: pd.DataFrame, ref: dict, piliers, arch: str, en: bool = False) -
         if nq is None:
             suite = ""
         elif nq == 1:
-            suite = {"Réussite": (", réussite moyenne", ", average success"), "Pertes": (", nombre de pertes moyen", ", average number of losses")}.get(
+            suite = {"Réussite": (", réussite moyenne", ", average success"), "Pertes": (", nombre de pertes moyen", ", average number of losses"), "Intensité": (", intensité moyenne", ", average intensity")}.get(
                 TEXTES[p][0][1][0], (", qualité moyenne", ", average quality"))[1 if en else 0]
         else:      # « mais » quand volume et qualité vont en sens contraire, « et » quand ils vont ensemble
             mot = MOTS[p][(2 if en else 0) + (nq == 2)]
@@ -303,13 +335,24 @@ def lire(ligne: pd.DataFrame, ref: dict, piliers, arch: str, en: bool = False) -
         nom_v = nom_v.format(s="s" if round(x["v"], 1) >= 2 else "")
         lignes = [("Quantity", f"{nb} {nom_v} per 90 min, more than {_pct(cv, en)} of players in the position") if en
                   else ("Quantité", f"{nb.replace('.', ',')} {nom_v} par 90 min, plus que {_pct(cv, en)} des joueurs du poste")]
-        for c, y, fmt, t in ((cq, x["q"], d["fmt"], tq), (cr, x["r"], d.get("rfmt"), tr_)):
+        if aer:
+            m90 = float(ligne["minutes_kpi"].iloc[0]) / 90
+            (wd, nd), (wo, no) = [tuple(int(round(float(z.iloc[0]) * m90)) for z in _duels(ligne.iloc[[0]], t_)) for t_ in ("DEF", "OFF")]
+        for c, y, fmt, t in ((cq, (wd + wo) / max(nd + no, 1) if aer else x["q"], d["fmt"], tq), (cr, x["r"], d.get("rfmt"), tr_)):
             if c is not None and t:
                 lignes.append((t[0], _phrase(y, fmt, t[1], en) + (f" (better than {_pct(c, en)} of players)" if en else f" (mieux que {_pct(c, en)} des joueurs)")))
+        if aer and not renvoi and nd + no:
+            lignes.append(("Detail", f"{wd} of {nd} won in defence, {wo} of {no} in attack") if en else ("Détail", f"{wd} gagné{'s' if wd > 1 else ''} sur {nd} en défensif, {wo} sur {no} en offensif"))
         quoi = tq[0].lower() if tq else ""      # qualité, réussite ou pertes : ce que juge la phrase de stabilité
         if d["q"] is None:
             f = ("Quantity only: winning the ball per pressure drops mechanically for players who press a lot." if en
                  else "Quantité seulement : plus un joueur presse, plus sa part de ballons récupérés par pressing baisse mécaniquement.")
+        elif renvoi:
+            f = (f"Success is judged once, on all his aerial duels: see {'offensive' if principal == 'aerien_offensif' else 'defensive'} aerial play." if en
+                 else f"La réussite est jugée une seule fois, sur tous ses duels aériens : voir le jeu aérien {'offensif' if principal == 'aerien_offensif' else 'défensif'}.")
+        elif aer and cq is None and not np.isfinite(x["q"]):
+            f = (f"Too few aerial duels this season to judge success, even with defensive and offensive combined ({nd + no}, {d['mini']} needed)." if en
+                 else f"Trop peu de duels aériens cette saison pour juger la réussite, même défensifs et offensifs réunis ({nd + no}, il en faut {d['mini']}).")
         elif cq is None and np.isfinite(x["q"]):
             f = ("Too few comparable players in the position to rank quality." if en
                  else "Trop peu de joueurs comparables au poste pour situer la qualité.")
@@ -331,6 +374,7 @@ def lire(ligne: pd.DataFrame, ref: dict, piliers, arch: str, en: bool = False) -
         if p == "progression_passe" and nv == 2 and nq == 0:
             f += (" Common in possession-based teams: many short, safe passes." if en
                   else " Profil fréquent dans une équipe de possession : beaucoup de passes courtes et sûres.")
+        f = f.replace("de intensité", "d'intensité")
         sortie[p] = dict(titre=vol + suite, detail="\n".join(a + lab + b for a, b in lignes), lignes=lignes, fiabilite=f, cv=cv, cq=cq, cr=cr, juge=juge, fiable=bool(juge and fia >= FIABLE),
                          sep=lab, peu_mais_bien=bool(juge and nv == 0 and nq == 2), beaucoup_faible=bool(juge and nv == 2 and nq == 0))
     return sortie

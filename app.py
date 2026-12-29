@@ -6870,7 +6870,7 @@ def carte_joueur(j, extra=None) -> None:
         st.caption(tr(f"Entrées en jeu : {_pe * 100:.0f} % de son temps de jeu en sortie de banc. Malus appliqué match par match, "
                       f"environ {j.effet_entrees:+.1f} points de score, déjà comptés."),
                    help="Un joueur qui entre affronte des adversaires fatigués et des matchs ouverts : il fait plus d'actions par 90 minutes "
-                        "sans être meilleur. Dans chaque match où il entre, ses chiffres sont réduits de 1 à 19 % selon le pilier, avant la "
+                        "sans être meilleur. Dans chaque match où il entre, ses chiffres sont réduits de 13 % au maximum selon le pilier, avant la "
                         "moyenne. Les matchs où il débute ne changent pas.")
     if fiche_nouvelle():
         bloc_pourquoi(j)          # 26/12/2026 (Alex)
