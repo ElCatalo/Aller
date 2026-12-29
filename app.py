@@ -4334,14 +4334,22 @@ def _ref_volume_qualite(arch: str) -> dict:
 
 def lecture_volume_qualite(cle: tuple, arch: str) -> dict:
     """pilier -> lecture (phrase, detail, fiabilite, centiles) ; vide si la base n'a pas les KPI."""
-    if LVQ is None or arch == "GK" or not kpi_theme_dispo() or not set(LVQ.colonnes()) <= _colonnes("fait_kpi_theme"):
+    if LVQ is None:
         return {}
-    d = requete("SELECT * FROM fait_kpi_theme WHERE playerId=? AND squadId=? AND iterationId=? AND position=?", tuple(cle[:4]))
+    met = requete("""SELECT pilier, metrique, z FROM fait_metrique WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=?
+        AND z IS NOT NULL ORDER BY poids_dans_pilier DESC""", tuple(cle))      # positionnement, dernier tiers, gardiens
+    from statistics import NormalDist
+    lu = LVQ.lire_metriques({p: [(r.metrique, 100 * NormalDist().cdf(r.z)) for r in g.itertuples()] for p, g in met.groupby("pilier", sort=False)}, arch, anglais())
+    if arch == "GK" or not kpi_theme_dispo() or not set(LVQ.colonnes()) <= _colonnes("fait_kpi_theme"):
+        return lu
+    d = requete("SELECT * FROM fait_kpi_theme WHERE playerId=? AND squadId=? AND iterationId=? AND position=?",
+                (*cle[:3], str(cle[3]).split("_AS_")[0]))      # carte « ailier vu en 10 » : KPI rangés sous le vrai poste
     if d.empty:
-        return {}
+        return lu
     pil = requete("""SELECT pilier FROM fait_pilier
         WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=? ORDER BY poids DESC""", tuple(cle))
-    return LVQ.lire(d, _ref_volume_qualite(arch), pil["pilier"].tolist(), arch, anglais())
+    lu |= LVQ.lire(d, _ref_volume_qualite(arch), pil["pilier"].tolist(), arch, anglais())
+    return {p: lu[p] for p in pil["pilier"] if p in lu}
 
 
 def bloc_volume_qualite(cle: tuple, arch: str) -> None:
@@ -4349,20 +4357,21 @@ def bloc_volume_qualite(cle: tuple, arch: str) -> None:
     lu = lecture_volume_qualite(tuple(cle), arch)
     if not lu:
         return
-    with st.expander("Volume ou qualité ? Comment il obtient chaque pilier", icon=":material/balance:"):
+    # commentaires_clairs (29/12/2026)
+    with st.expander("Quantité ou qualité ? Comment il obtient chaque pilier", icon=":material/balance:"):
         c = lambda v: None if v is None else round(v)
-        d = pd.DataFrame([{"Pilier": FV.nom(p, tr, nom_pilier(p, arch)) if FV else tr(nom_pilier(p, arch)), "Lecture": x["titre"], "Volume": c(x["cv"]),
+        d = pd.DataFrame([{"Pilier": FV.nom(p, tr, nom_pilier(p, arch)) if FV else tr(nom_pilier(p, arch)), "Lecture": x["titre"], "Quantité": c(x["cv"]),
                            "Qualité": c(x["cq"]), "Réussite": c(x["cr"]),
-                           "Qualité fiable ?": "–" if x["cq"] is None else "non" if not x["juge"] else "oui" if x["fiable"] else "en partie"}
+                           "Tendance stable ?": "–" if x["cq"] is None else "non" if not x["juge"] else "oui" if x["fiable"] else "en partie"}
                           for p, x in lu.items()])
         barre = lambda aide: st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d", help=aide)
         st.dataframe(d, hide_index=True, width="stretch", column_config={
             "Lecture": st.column_config.TextColumn(width="large"),
-            "Volume": barre("Nombre d'actions par 90 minutes, en centile du poste."),
+            "Quantité": barre("Nombre d'actions par 90 minutes, en centile du poste."),
             "Qualité": barre("Ce que rapporte une action (adversaires éliminés, xG par tir, ballons gardés), en centile du poste."),
             "Réussite": barre("Part d'actions réussies, en centile du poste.")})
         st.caption("Le score, lui, reste fondé sur le volume : ce tableau n'y change rien. Centiles bruts, non corrigés du niveau du "
-                   "championnat. « Fiable » : la qualité se répète d'une moitié de saison à l'autre chez les joueurs du poste.")
+                   "championnat. « Tendance stable » : la qualité se répète d'une moitié de saison à l'autre chez les joueurs du poste.")
 
 
 def piliers_en_camembert(cle: tuple, arch: str, ctx, cle_w: str, centre=None, compact: bool = False) -> bool:

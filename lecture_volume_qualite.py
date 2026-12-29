@@ -123,6 +123,38 @@ PILIERS = {
 }
 PILIERS["recuperation"] = PILIERS["interventions"]
 
+# commentaires_clairs (29/12/2026, Alex) : une ligne par mesure, avec le nom de ce qui est compté.
+# pilier -> (FR, EN) ; chaque langue : quantité, (étiquette, phrase) de la qualité, (étiquette, phrase) de la réussite. {x} = valeur.
+_DBL_FR, _DBL_EN = ", défenseurs comptés double", ", defenders counted twice"
+_REC = lambda fr, en: ((fr, ("Qualité", "{x} adversaire{s} éliminé{s} par réception" + _DBL_FR), None),
+                       (en, ("Quality", "{x} opponents bypassed per reception" + _DBL_EN), None))
+_AER = lambda fr, en: ((fr, ("Réussite", "{x} de duels gagnés"), None), (en, ("Success", "{x} of duels won"), None))
+TEXTES = {
+    "progression_passe": (("passe{s} réussie{s}", ("Qualité", ""), ("Précision", "")), ("completed passes", ("Quality", ""), ("Accuracy", ""))),
+    "progression_dribble": (
+        ("conduite{s} de balle éliminant au moins un adversaire", ("Qualité", "{x} adversaire{s} éliminé{s} par conduite" + _DBL_FR), ("Réussite", "{x} de duels offensifs gagnés")),
+        ("carries bypassing at least one opponent", ("Quality", "{x} opponents bypassed per carry" + _DBL_EN), ("Success", "{x} of offensive duels won"))),
+    "reception_btl": _REC("ballon{s} reçu{s} entre les lignes", "balls received between the lines"),
+    "reception_box": _REC("ballon{s} reçu{s} dans la surface", "balls received in the box"),
+    "reception_profondeur": _REC("ballon{s} reçu{s} en profondeur", "balls received in behind"),
+    "reception_large": _REC("ballon{s} reçu{s} sur le côté ou en profondeur", "balls received out wide or in behind"),
+    "centre": (("centre{s} tenté{s}", ("Qualité", "{x} défenseur{s} éliminé{s} par centre"), ("Réussite", "{x} de centres réussis")),
+               ("crosses attempted", ("Quality", "{x} defenders bypassed per cross"), ("Success", "{x} of crosses completed"))),
+    "creation": (("passe{s} menant à un tir", ("Qualité", "{x} xG offert par passe menant à un tir"), None),
+                 ("passes leading to a shot", ("Quality", "{x} xG created per pass leading to a shot"), None)),
+    "finition": (("tir{s} hors penalty", ("Qualité", "{x} xG par tir, hors penalty"), None),
+                 ("non-penalty shots", ("Quality", "{x} xG per shot, penalties excluded"), None)),
+    "interventions": (("ballon{s} récupéré{s}", ("Qualité", "{x} adversaire{s} éliminé{s} par ballon récupéré"), ("Réussite", "{x} de duels défensifs gagnés")),
+                      ("ball wins", ("Quality", "{x} opponents removed per ball win"), ("Success", "{x} of defensive duels won"))),
+    "pressing": (("pressing{s}", None, None), ("pressures", None, None)),
+    "aerien_defensif": _AER("duel{s} aérien{s} défensif{s} disputé{s}", "defensive aerial duels contested"),
+    "aerien_offensif": _AER("duel{s} aérien{s} offensif{s} disputé{s}", "offensive aerial duels contested"),
+    "securite_balle": (("ballon{s} touché{s}", ("Pertes", "{x} ballon{s} perdu{s} pour 100 touches"), None),
+                       ("touches", ("Losses", "{x} balls lost per 100 touches"), None)),
+}
+TEXTES["recuperation"] = TEXTES["interventions"]
+
+
 # Qualité en mots simples : (faible, haute). Un fait, pas un jugement : « peu d'éliminations par passe » est normal dans un jeu de position.
 _ELIM_FR, _ELIM_EN = "adversaires éliminés par ", "opponents bypassed per "
 MOTS = {p: (f"peu d'{_ELIM_FR}{a}", f"beaucoup d'{_ELIM_FR}{a}", f"few {_ELIM_EN}{b}", f"many {_ELIM_EN}{b}") for p, a, b in (
@@ -178,14 +210,14 @@ def moyennes_passes(pool: pd.DataFrame) -> dict[str, float]:
     return {p: float((_elim(pool, p) * m).sum() / max((_s(pool, f"SUCCESSFUL_PASSES{A}{p}") * m).sum(), 1e-9)) for p in PASSES}
 
 
-def valeurs(d: pd.DataFrame, pilier: str, moy: dict[str, float]) -> pd.DataFrame:
+def valeurs(d: pd.DataFrame, pilier: str, moy: dict[str, float], part: float = 1.0) -> pd.DataFrame:
     """v (par 90), n (actions sur la saison sous la qualité), q, r. Qualité vide sous le nombre minimum d'actions."""
     p, m = PILIERS[pilier], pd.to_numeric(d["minutes_kpi"], errors="coerce") / 90
     v = p["v"](d)
     vide = pd.Series(np.nan, index=d.index)
     num, den = (sum(_elim(d, x) for x in PASSES), _attendu(d, moy)) if p["q"] == "attendu" else p["q"](d) if p["q"] else (vide, vide)
     o = pd.DataFrame({"v": v, "n": v * m, "q": num / den.where(den > 0)}, index=d.index)
-    o.loc[o["n"] < p["mini"], "q"] = np.nan
+    o.loc[o["n"] < part * p["mini"], "q"] = np.nan      # part 0,5 : lecture d'un joueur, prudente sous le minimum
     if "r" in p:
         a, b = p["r"](d)
         o["r"] = (a / b.where(b > 0)).where(b * m >= 25)
@@ -210,24 +242,29 @@ def _centile(x, tri, sens=1):
     return float(c if sens > 0 else 100 - c)
 
 
-def _nb(x, fmt, en):
+def _phrase(x, fmt, modele, en):
+    """Valeur en toutes lettres. « ecart » et « pts » se lisent contre l'attendu ; les autres remplissent le modèle."""
     if fmt == "ecart":
-        t = f"{100 * (x - 1):+.0f} %"
-    elif fmt == "%":
-        t = f"{100 * x:.0f} %"
-    elif fmt == "pts":
-        t = f"{100 * x:+.1f} pts"
-    else:
-        t = f"{x:{fmt}}"
-    return t.replace(" %", "%") if en else t.replace(".", ",")
+        n = round(100 * (x - 1))
+        if n == 0:
+            return ("as many opponents bypassed as the position average, for the same types of passes" if en
+                    else "autant d'adversaires éliminés que la moyenne du poste, pour les mêmes types de passes")
+        return (f"{abs(n)}% {'more' if n > 0 else 'fewer'} opponents bypassed than the position average, for the same types of passes" if en
+                else f"{abs(n)} % d'adversaires éliminés en {'plus' if n > 0 else 'moins'} que la moyenne du poste, pour les mêmes types de passes")
+    if fmt == "pts":
+        n = round(100 * x, 1)
+        if n == 0:
+            return "as many passes completed as expected given their difficulty" if en else "autant de passes réussies qu'attendu vu leur difficulté"
+        t, pl = f"{abs(n):.1f}", "s" if abs(n) >= 2 else ""
+        return (f"pass completion {t} points {'above' if n > 0 else 'below'} expected given their difficulty" if en
+                else f"{t.replace('.', ',')} point{pl} de passes réussies de {'plus' if n > 0 else 'moins'} qu'attendu vu leur difficulté")
+    t = (f"{100 * x:.0f}%" if en else f"{100 * x:.0f} %") if fmt == "%" else f"{x:{fmt}}"
+    return modele.format(x=t if en else t.replace(".", ","), s="s" if round(x, 2) >= 2 else "")
 
 
-def _rang(c, en):
+def _pct(c, en):
     c = int(round(min(max(c, 1), 99)))
-    if not en:
-        return "1er centile" if c == 1 else f"{c}e centile"
-    s = "th" if 10 <= c % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(c % 10, "th")
-    return f"{c}{s} percentile"
+    return f"{c}%" if en else f"{c} %"
 
 
 def lire(ligne: pd.DataFrame, ref: dict, piliers, arch: str, en: bool = False) -> dict[str, dict]:
@@ -237,15 +274,16 @@ def lire(ligne: pd.DataFrame, ref: dict, piliers, arch: str, en: bool = False) -
         if p not in PILIERS or ligne is None or ligne.empty:
             continue
         d, k = PILIERS[p], PILIERS[p]["en" if en else "fr"]
-        x, t = valeurs(ligne.iloc[[0]], p, ref["moy"]).iloc[0], ref["ref"][p]
+        x, t = valeurs(ligne.iloc[[0]], p, ref["moy"], 0.5).iloc[0], ref["ref"][p]
         cv = _centile(x["v"], t["v"])
         if cv is None:
             continue
         cq, cr = _centile(x["q"], t["q"], d.get("sens", 1)), _centile(x["r"], t["r"])
         fia = FIABILITE.get(p, {}).get(arch)
-        juge = cq is not None and fia is not None and fia >= INDICATIF
+        peu = bool(cq is not None and x["n"] < d["mini"])      # assez pour donner la qualité, pas pour conclure
+        juge = cq is not None and not peu and fia is not None and fia >= INDICATIF
         nv = 2 if cv >= HAUT else 0 if cv < BAS else 1
-        nq = None if not juge else 2 if cq >= HAUT else 0 if cq < BAS else 1
+        nq = None if cq is None else 2 if cq >= HAUT else 0 if cq < BAS else 1
         if en:
             vol = ("Few ", "Average number of ", "Many ")[nv] + k[0]
         else:
@@ -253,38 +291,116 @@ def lire(ligne: pd.DataFrame, ref: dict, piliers, arch: str, en: bool = False) -
         if nq is None:
             suite = ""
         elif nq == 1:
-            suite = ", average quality" if en else ", qualité moyenne"
+            suite = {"Réussite": (", réussite moyenne", ", average success"), "Pertes": (", nombre de pertes moyen", ", average number of losses")}.get(
+                TEXTES[p][0][1][0], (", qualité moyenne", ", average quality"))[1 if en else 0]
         else:      # « mais » quand volume et qualité vont en sens contraire, « et » quand ils vont ensemble
             mot = MOTS[p][(2 if en else 0) + (nq == 2)]
             suite = (", " if nv == 1 else (", and " if en else ", et ") if nv == nq else (", but " if en else ", mais ")) + mot
-        det = [f"{_nb(x['v'], '.1f', en)} / 90 ({_rang(cv, en)})"]
-        if cq is not None:
-            det.append(f"{k[1]} : {_nb(x['q'], d['fmt'], en)} ({_rang(cq, en)})".replace(" : ", ": " if en else " : "))
-        if cr is not None and k[2]:
-            det.append(f"{k[2]} : {_nb(x['r'], d['rfmt'], en)} ({_rang(cr, en)})".replace(" : ", ": " if en else " : "))
+        (nom_v, tq, tr_), lab = TEXTES[p][1 if en else 0], ": " if en else " : "
+        nb = f"{x['v']:.1f}"
+        if cq is not None and not juge:
+            suite += " this season" if en else " cette saison"
+        nom_v = nom_v.format(s="s" if round(x["v"], 1) >= 2 else "")
+        lignes = [("Quantity", f"{nb} {nom_v} per 90 min, more than {_pct(cv, en)} of players in the position") if en
+                  else ("Quantité", f"{nb.replace('.', ',')} {nom_v} par 90 min, plus que {_pct(cv, en)} des joueurs du poste")]
+        for c, y, fmt, t in ((cq, x["q"], d["fmt"], tq), (cr, x["r"], d.get("rfmt"), tr_)):
+            if c is not None and t:
+                lignes.append((t[0], _phrase(y, fmt, t[1], en) + (f" (better than {_pct(c, en)} of players)" if en else f" (mieux que {_pct(c, en)} des joueurs)")))
+        quoi = tq[0].lower() if tq else ""      # qualité, réussite ou pertes : ce que juge la phrase de stabilité
         if d["q"] is None:
-            f = ("Volume only: winning the ball per pressure drops mechanically for players who press a lot." if en
-                 else "Volume seulement : les récupérations par pressing baissent mécaniquement chez ceux qui pressent beaucoup.")
+            f = ("Quantity only: winning the ball per pressure drops mechanically for players who press a lot." if en
+                 else "Quantité seulement : plus un joueur presse, plus sa part de ballons récupérés par pressing baisse mécaniquement.")
+        elif cq is None and np.isfinite(x["q"]):
+            f = ("Too few comparable players in the position to rank quality." if en
+                 else "Trop peu de joueurs comparables au poste pour situer la qualité.")
         elif cq is None:
             f = (f"Too few actions to judge quality ({x['n']:.0f}, {d['mini']} needed)." if en
-                 else f"Trop peu d'actions pour juger la qualité ({x['n']:.0f}, il en faut {d['mini']}).")
+                 else f"Trop peu d'actions cette saison pour juger la qualité ({x['n']:.0f}, il en faut {d['mini']}).")
+        elif peu:
+            f = (f"Handle with care: {quoi} based on only {x['n']:.0f} actions this season ({d['mini']} needed to judge it)." if en
+                 else f"À prendre avec prudence : {quoi} calculée sur {x['n']:.0f} actions seulement cette saison (il en faut {d['mini']} pour juger).".replace("pertes calculée", "pertes calculées"))
         elif not juge:
-            f = ("Quality given for information: it changes too much from one half-season to the next to describe the player." if en
-                 else "Qualité donnée pour information : elle change trop d'une demi-saison à l'autre pour décrire le joueur.")
+            f = (f"For information only: this level of {quoi} changes too much from one half-season to the next to describe the player." if en
+                 else f"Pour information seulement : ce niveau de {quoi} change trop d'une moitié de saison à l'autre pour décrire le joueur.")
         elif fia < FIABLE:
-            f = "Quality to be confirmed: only partly repeats over time." if en else "Qualité à confirmer : elle ne se répète qu'en partie dans le temps."
+            f = (f"Trend to be confirmed: this level of {quoi} only partly repeats from one half-season to the next." if en
+                 else f"Tendance à confirmer : ce niveau de {quoi} ne se répète qu'en partie d'une moitié de saison à l'autre.")
         else:
-            f = "Reliable quality: it repeats over time." if en else "Qualité fiable : elle se répète dans le temps."
+            f = (f"Stable trend: this level of {quoi} repeats from one half-season to the next." if en
+                 else f"Tendance stable : ce niveau de {quoi} se répète d'une moitié de saison à l'autre.")
         if p == "progression_passe" and nv == 2 and nq == 0:
-            f += (" Common in a positional game: many short, safe passes." if en
-                  else " Fréquent dans un jeu de position : beaucoup de passes courtes et sûres.")
-        sortie[p] = dict(titre=vol + suite, detail=" · ".join(det), fiabilite=f, cv=cv, cq=cq, cr=cr, juge=juge, fiable=bool(juge and fia >= FIABLE),
-                         peu_mais_bien=bool(nv == 0 and nq == 2), beaucoup_faible=bool(nv == 2 and nq == 0))
+            f += (" Common in possession-based teams: many short, safe passes." if en
+                  else " Profil fréquent dans une équipe de possession : beaucoup de passes courtes et sûres.")
+        sortie[p] = dict(titre=vol + suite, detail="\n".join(a + lab + b for a, b in lignes), lignes=lignes, fiabilite=f, cv=cv, cq=cq, cr=cr, juge=juge, fiable=bool(juge and fia >= FIABLE),
+                         sep=lab, peu_mais_bien=bool(juge and nv == 0 and nq == 2), beaucoup_faible=bool(juge and nv == 2 and nq == 0))
+    return sortie
+
+
+# Piliers sans volume / qualité dans fait_kpi_theme : commentaire tiré des centiles de leurs métriques (z orienté : haut = mieux).
+MET_TEXTES = {   # métrique -> (FR, EN)
+    "DEVIATION_CHANCES": ("Protection contre les occasions adverses", "Protection against opposition chances"),
+    "DEVIATION_BYPASSED_DEFENDERS": ("Protection contre l'élimination de la défense", "Protection against defenders being bypassed"),
+    "DEF_PXT_PASS": ("Protection de sa zone contre les passes", "Protection of his zone against passes"),
+    "NPXG_P90": ("Occasions de but (xG hors penalty)", "Goal chances (non-penalty xG)"),
+    "AVAILABILITY_IN_THE_BOX_SCORE": ("Disponibilité dans la surface", "Availability in the box"),
+    "SHOT_XG_BY_ACTION_HEADER": ("Danger de la tête (xG)", "Heading threat (xG)"),
+    "OFFENSIVE_TOUCHES_IN_PITCH_POSITION_OPPONENT_BOX": ("Ballons touchés dans la surface adverse", "Touches in the opposition box"),
+    "GK_PREVENTED_GOALS_TOTAL_POSTSHOT_XG_PERCENT": ("Buts évités par rapport aux tirs subis", "Goals prevented relative to shots faced"),
+    "SUCCESSFUL_PASSES_CLEAN": ("Nombre de passes réussies", "Number of completed passes"),
+    "LOW_PASS_SCORE_CORR": ("Jeu au sol", "Ground passing"),
+    "GK_CAUGHT_HIGH_BALLS_PERCENT": ("Ballons aériens captés", "High balls caught"),
+    "GK_CAUGHT_AND_PUNCHED_HIGH_BALLS_PERCENT": ("Ballons aériens captés ou boxés", "High balls caught or punched"),
+    "GK_SUCCESSFUL_LAUNCHES_PERCENT": ("Relances longues réussies", "Successful long launches"),
+    "PASSING_ACCURACY_OVER_EXPECTED": ("Précision des passes vu leur difficulté", "Passing accuracy given difficulty"),
+    "GOAL_KICK_SCORE": ("Dégagements aux 6 mètres", "Goal kicks"),
+    "DIAGONAL_PASS_SCORE_CORR": ("Passes diagonales", "Diagonal passes"),
+    "BALL_LOSS_REMOVED_TEAMMATES_PER_100_TOUCHES": ("Maîtrise des pertes qui éliminent des coéquipiers", "Control of losses that take teammates out"),
+    "CRITICAL_BALL_LOSS_PER_100_TOUCHES": ("Maîtrise des pertes critiques", "Control of critical losses"),
+    "DEF_PXT_BALL_LOSS_PER_100_TOUCHES": ("Maîtrise du danger après ses pertes", "Control of the danger after his losses"),
+    "GK_DEFENSIVE_TOUCHES_OUTSIDE_OWN_BOX": ("Interventions hors de sa surface", "Actions outside his box"),
+}
+
+
+def par_metriques(pilier: str, arch: str) -> bool:
+    return arch == "GK" or pilier in ("positionnement", "dernier_tiers")
+
+
+def lire_metriques(mesures: dict, arch: str, en: bool = False) -> dict[str, dict]:
+    """mesures : pilier -> [(métrique, centile orienté : 100 = meilleur)], de la plus lourde à la plus légère. Même sortie que lire()."""
+    sortie = {}
+    for p, lot in mesures.items():
+        m = [(MET_TEXTES[k][1 if en else 0], float(c)) for k, c in lot if k in MET_TEXTES and c is not None and np.isfinite(c)]
+        if not par_metriques(p, arch) or not m:
+            continue
+        haut, bas = max(m, key=lambda x: x[1]), min(m, key=lambda x: x[1])
+        fort, faible = haut[1] >= HAUT, bas[1] < BAS
+        if len(m) == 1:
+            t = (("Strong point", "Weak point", "Average for the position") if en else ("Point fort", "Point faible", "Dans la moyenne du poste"))[0 if fort else 1 if faible else 2]
+        elif bas[1] >= HAUT:
+            t = "Strong on every measure" if en else "Bon sur toutes les mesures"
+        elif haut[1] < BAS:
+            t = "Weak on every measure" if en else "Faible sur toutes les mesures"
+        elif not fort and not faible:
+            t = "Average for the position, no clear strong or weak point" if en else "Dans la moyenne du poste, sans point fort ni point faible net"
+        else:
+            a, b, c = ("Strong point: ", "Weak point: ", "; weak point: ") if en else ("Point fort : ", "Point faible : ", " ; point faible : ")
+            bn, hn = bas[0][0].lower() + bas[0][1:], haut[0][0].lower() + haut[0][1:]
+            t = a + hn + (c + bn if faible else "") if fort else b + bn
+        lignes = [(k, f"better than {_pct(c, en)} of players in the position" if en else f"mieux que {_pct(c, en)} des joueurs du poste") for k, c in m]
+        if p == "positionnement":
+            f = ("Mostly a team measure: it depends heavily on how his whole team defends." if en
+                 else "Mesure surtout collective : elle dépend beaucoup de la façon de défendre de toute son équipe.")
+        else:
+            f = "Stability over time not measured for this pillar." if en else "Stabilité dans le temps non mesurée pour ce pilier."
+        lab = ": " if en else " : "
+        sortie[p] = dict(titre=t, detail="\n".join(a + lab + b for a, b in lignes), lignes=lignes, sep=lab, fiabilite=f, cv=None, cq=None, cr=None,
+                         juge=False, fiable=False, peu_mais_bien=False, beaucoup_faible=False)
     return sortie
 
 
 def bloc_html(x: dict) -> str:
     """Bloc ajouté au panneau du pilier dans la fiche."""
     e = html.escape
-    return (f'<div class="ctx"><p><b>{e(x["titre"])}</b><br>{e(x["detail"])}</p>'
+    corps = "".join(f"<br>{e(a)}{x['sep']}<b>{e(b)}</b>" for a, b in x["lignes"])
+    return (f'<div class="ctx"><p><b>{e(x["titre"])}</b>{corps}</p>'
             f'<p class="sous">{e(x["fiabilite"])}</p></div>')

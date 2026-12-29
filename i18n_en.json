@@ -2182,6 +2182,9 @@
 "**Gros matchs** : **= neutre**": "**Big games**: **= neutral**",
 "Attendu : note moyenne du poste dans une équipe comparable au sein de son championnat (niveau face aux adversaires, solidité, possession, présence dans le camp adverse). Une équipe dominante laisse moins de ballons à récupérer.": "Expected: average rating for the position in a comparable team within its league (level against opponents, defensive solidity, possession, presence in the opposition half). A dominant team leaves fewer balls to win back.",
 "Un joueur qui entre affronte des adversaires fatigués et des matchs ouverts. Une partie de ce bonus, mesuré sur les mêmes joueurs quand ils débutent, est retirée au prorata du temps joué en sortie de banc.": "A substitute faces tired opponents and open games. Part of this bonus, measured on the same players when they start, is removed in proportion to the time played off the bench.",
+"Quantité ou qualité ? Comment il obtient chaque pilier": "Quantity or quality? How each pillar is earned",
+"Tendance stable ?": "Stable trend?",
+"Quantité": "Quantity",
 "Volume ou qualité ? Comment il obtient chaque pilier": "Volume or quality? How each pillar is earned",
 "Réussite": "Success",
 "Qualité fiable ?": "Reliable quality?",
@@ -2190,7 +2193,7 @@
 "Nombre d'actions par 90 minutes, en centile du poste.": "Actions per 90 minutes, as a percentile of the position.",
 "Ce que rapporte une action (adversaires éliminés, xG par tir, ballons gardés), en centile du poste.": "What one action brings (opponents bypassed, xG per shot, balls kept), as a percentile of the position.",
 "Part d'actions réussies, en centile du poste.": "Share of successful actions, as a percentile of the position.",
-"Le score, lui, reste fondé sur le volume : ce tableau n'y change rien. Centiles bruts, non corrigés du niveau du championnat. « Fiable » : la qualité se répète d'une moitié de saison à l'autre chez les joueurs du poste.": "The score itself stays based on volume: this table does not change it. Raw percentiles, not adjusted for league level. \"Reliable\": quality repeats from one half-season to the next among players in the position."
+"Le score, lui, reste fondé sur le volume : ce tableau n'y change rien. Centiles bruts, non corrigés du niveau du championnat. « Tendance stable » : la qualité se répète d'une moitié de saison à l'autre chez les joueurs du poste.": "The score itself stays based on volume: this table does not change it. Raw percentiles, not adjusted for league level. \"Stable trend\": quality repeats from one half-season to the next among players in the position."
 },
 "f": [
 [
