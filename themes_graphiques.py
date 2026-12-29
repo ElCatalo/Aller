@@ -109,7 +109,7 @@ def _facteur_intensite(cache_dir, it: int) -> "pd.DataFrame | None":
 
 # ------------------------------------------------------------------ construction (db_build.py)
 def construire(cache_dir, cles: pd.DataFrame, merge_positions, postes_voisins: dict,
-               log=print) -> pd.DataFrame:
+               log=print, speciales: "dict | None" = None) -> pd.DataFrame:
     """fait_kpi_theme : KPI bruts par joueur x club x saison x poste, au format des lignes
     de fait_joueur_saison (memes regroupements de postes que la V10).
 
@@ -117,6 +117,7 @@ def construire(cache_dir, cles: pd.DataFrame, merge_positions, postes_voisins: d
     par poste occupe, valeurs en taux par 90 minutes).
     - postes fusionnes (DM + CM...) : merge_positions de la V10, moyenne au prorata du temps de jeu ;
     - postes voisins (ailier gauche + droit, latéral gauche + droit, 10 + 9) : meme fusion ;
+    - fiches speciales (29/12/2026) : {playerId: (archetype, postes)} -> ligne SPECIALE_<ARCH>, meme fusion ;
     - on ne garde que les lignes presentes dans fait_joueur_saison (`cles`).
     """
     voulues = set(pd.to_numeric(cles["iterationId"], errors="coerce").dropna().astype(int))
@@ -160,6 +161,10 @@ def construire(cache_dir, cles: pd.DataFrame, merge_positions, postes_voisins: d
     voisins = []
     for nom, postes in postes_voisins.items():
         v = fusion[fusion["position"].isin(postes)].assign(position=nom)
+        if len(v):
+            voisins.append(merge_positions(v, CLES))
+    for pid, (arch, postes) in (speciales or {}).items():
+        v = brut[(brut["playerId"] == pid) & brut["position"].isin(postes)].assign(position=f"SPECIALE_{arch}")
         if len(v):
             voisins.append(merge_positions(v, CLES))
     tout = pd.concat([fusion] + voisins, ignore_index=True)
