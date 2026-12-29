@@ -8422,9 +8422,14 @@ def bloc_pourquoi(j, compact: bool = False) -> None:
     pied = "" if compact else ("<div class='pq-s' style='margin:.6rem 0 0'>" + tr(
         "Points gagnés ou perdus par rapport à un joueur moyen du poste. Le % est le poids du pilier dans la grille.")
         + "</div>")
-    st.markdown(_CSS_POURQUOI + f"<div class='pq'><div class='pq-t'>{tr('Pourquoi ce score ?')}</div>"
-                f"<div class='pq-s'>{tr('Porté par :')} {_h.escape(haut)}. {tr('Freiné par :')} {_h.escape(bas)}.</div>"
-                f"<div class='pq-ch'>{chaine}</div>{lignes}{pied}</div>", unsafe_allow_html=True)
+    corps = (f"<div class='pq-s'>{tr('Porté par :')} {_h.escape(haut)}. {tr('Freiné par :')} {_h.escape(bas)}.</div>"
+             f"<div class='pq-ch'>{chaine}</div>{lignes}{pied}</div>")
+    if compact:   # apercu a cote de la liste : toujours visible
+        st.markdown(_CSS_POURQUOI + f"<div class='pq'><div class='pq-t'>{tr('Pourquoi ce score ?')}</div>" + corps,
+                    unsafe_allow_html=True)
+        return
+    with st.expander(tr("Pourquoi ce score ?"), icon=":material/help:", expanded=False):   # replie par defaut (Alex, 29/12)
+        st.markdown(_CSS_POURQUOI + "<div class='pq' style='border:0;padding:0'>" + corps, unsafe_allow_html=True)
 
 
 @st.cache_resource(show_spinner=False)
