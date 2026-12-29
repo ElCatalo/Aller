@@ -1828,7 +1828,6 @@
 "Ses duels et ses ballons de la tête quand c'est son équipe qui envoie le ballon.": "His aerial duels and headers when his own team sends the ball.",
 "Duels aériens défensifs (ballon envoyé par l'adversaire)": "Defensive aerial duels (ball sent by the opponent)",
 "Duels et ballons de la tête offensifs (ballon envoyé par son équipe)": "Offensive aerial duels and headers (ball sent by his team)",
-"Duels aériens offensifs gagnés (%)": "Offensive aerial duels won (%)",
 "Sa capacité à faire avancer le ballon et à éliminer des adversaires par la passe.": "Ability to move the ball forward and take out opponents by passing.",
 "Sa capacité à faire avancer le ballon et à éliminer des adversaires balle au pied.": "Ability to move the ball forward and take out opponents by carrying it.",
 "Garde-t-il le ballon ? Compte les pertes et le danger qu'elles créent.": "Is the ball kept? Counts losses and the danger they create.",
@@ -2181,7 +2180,8 @@
 "écart net, mais il ne se répète en général pas la saison suivante.": "a clear gap, but it usually does not repeat the following season.",
 "écart trop incertain pour en tirer une conclusion.": "the gap is too uncertain to draw a conclusion.",
 "**Gros matchs** : **= neutre**": "**Big games**: **= neutral**",
-"Attendu : note moyenne du poste dans une équipe comparable au sein de son championnat (niveau face aux adversaires, solidité, possession, présence dans le camp adverse). Une équipe dominante laisse moins de ballons à récupérer.": "Expected: average rating for the position in a comparable team within its league (level against opponents, defensive solidity, possession, presence in the opposition half). A dominant team leaves fewer balls to win back."
+"Attendu : note moyenne du poste dans une équipe comparable au sein de son championnat (niveau face aux adversaires, solidité, possession, présence dans le camp adverse). Une équipe dominante laisse moins de ballons à récupérer.": "Expected: average rating for the position in a comparable team within its league (level against opponents, defensive solidity, possession, presence in the opposition half). A dominant team leaves fewer balls to win back.",
+"Un joueur qui entre affronte des adversaires fatigués et des matchs ouverts. Une partie de ce bonus, mesuré sur les mêmes joueurs quand ils débutent, est retirée au prorata du temps joué en sortie de banc.": "A substitute faces tired opponents and open games. Part of this bonus, measured on the same players when they start, is removed in proportion to the time played off the bench."
 },
 "f": [
 [
@@ -3063,6 +3063,10 @@
 [
 "Dans l'absolu, face au top, il fait mieux que **{0} %** ",
 "In absolute terms, against the top, he does better than **{0}%** "
+],
+[
+"Entrées en jeu : {0} % de son temps de jeu en sortie de banc. Score corrigé de {1} points, déjà compté : un remplaçant fait plus d'actions par 90 minutes.",
+"Off the bench: {0}% of playing time as a substitute. Score adjusted by {1} points, already included: substitutes produce more actions per 90 minutes."
 ]
 ],
 "r": [

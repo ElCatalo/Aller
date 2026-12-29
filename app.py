@@ -1825,6 +1825,16 @@ LECTURES = {
              "La lecture à prendre pour chercher un profil expérimenté."),
 }
 @st.cache_data(show_spinner=False)
+def entrees_dispo() -> bool:
+    """La base contient-elle la part du temps jouee en sortie de banc (29/12/2026) ?"""
+    try:
+        requete("SELECT part_entrees, effet_entrees FROM v_joueurs LIMIT 1")
+        return True
+    except duckdb.Error:
+        return False
+
+
+@st.cache_data(show_spinner=False)
 def buts_dispo() -> bool:
     """La base contient-elle les buts / passes decisives ?
 
@@ -1971,6 +1981,9 @@ CHAMPS = f"""nom, club, competition, pays, niveau, saison, round({SC},1) AS scor
 # demander sans condition casserait l'application entiere.
 if buts_dispo():
     CHAMPS += ", buts, passes_d, buts_penalty"
+# 29/12/2026 (Alex) : part du temps jouee en sortie de banc et points retires au score pour cela (absents d'une base plus ancienne).
+if entrees_dispo():
+    CHAMPS += ", part_entrees, round(effet_entrees,1) AS effet_entrees"
 
 
 @st.cache_data(show_spinner=False)
@@ -6792,6 +6805,11 @@ def carte_joueur(j, extra=None) -> None:
         + (f"  \n**Score sans l'âge {n_(j.score_sans_age)}** = le Score ci-dessus "
            f"{-j.aj_age:+.1f}, c'est-à-dire sans son ajustement d'âge"
            if SANS_AGE and pd.notna(j.get("score_sans_age")) else ""))
+    if pd.notna(_pe := j.get("part_entrees")) and _pe >= .15:      # 29/12/2026 (Alex) : entrees en jeu
+        st.caption(tr(f"Entrées en jeu : {_pe * 100:.0f} % de son temps de jeu en sortie de banc. Score corrigé de "
+                      f"{j.effet_entrees:+.1f} points, déjà compté : un remplaçant fait plus d'actions par 90 minutes."),
+                   help="Un joueur qui entre affronte des adversaires fatigués et des matchs ouverts. Une partie de ce bonus, mesuré "
+                        "sur les mêmes joueurs quand ils débutent, est retirée au prorata du temps joué en sortie de banc.")
     if fiche_nouvelle():
         bloc_pourquoi(j)          # 26/12/2026 (Alex)
         st.write("")
