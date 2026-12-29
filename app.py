@@ -35,6 +35,10 @@ try:                              # 20/12/2026 : visuels interactifs de la fiche
     import fiche_visuelle as FV
 except ImportError:
     FV = None
+try:                              # 29/12/2026 : commentaire volume / qualite de chaque pilier (facultatif)
+    import lecture_volume_qualite as LVQ
+except ImportError:
+    LVQ = None
 
 _ICI = Path(__file__).resolve().parent
 # =============================================================================
@@ -4317,16 +4321,63 @@ def _html_qualite_frappe(player_id) -> dict:
     return {"finition": f'<div class="ctx">{t}<p class="sous">{e(aide)}</p></div>'}
 
 
+# 29/12/2026 (Alex) : le score est un modele de volume ; ce commentaire dit si le joueur obtient sa note avec beaucoup
+# d'actions ou avec des actions bien faites (lecture_volume_qualite.py, KPI de fait_kpi_theme). AFFICHAGE SEUL.
+@st.cache_resource(show_spinner=False, ttl=21600)
+def _ref_volume_qualite(arch: str) -> dict:
+    """Repartition chez les joueurs du poste, toutes ligues et saisons de la base, 900 minutes et plus."""
+    kpi = ", ".join(LVQ.colonnes())
+    return LVQ.reference(requete(
+        f"SELECT minutes_kpi, {kpi} FROM fait_kpi_theme WHERE minutes_kpi >= 900 "
+        "AND position IN (SELECT DISTINCT position FROM v_joueurs WHERE archetype = ?)", (arch,), memoire=False))
+
+
+def lecture_volume_qualite(cle: tuple, arch: str) -> dict:
+    """pilier -> lecture (phrase, detail, fiabilite, centiles) ; vide si la base n'a pas les KPI."""
+    if LVQ is None or arch == "GK" or not kpi_theme_dispo() or not set(LVQ.colonnes()) <= _colonnes("fait_kpi_theme"):
+        return {}
+    d = requete("SELECT * FROM fait_kpi_theme WHERE playerId=? AND squadId=? AND iterationId=? AND position=?", tuple(cle[:4]))
+    if d.empty:
+        return {}
+    pil = requete("""SELECT pilier FROM fait_pilier
+        WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=? ORDER BY poids DESC""", tuple(cle))
+    return LVQ.lire(d, _ref_volume_qualite(arch), pil["pilier"].tolist(), arch, anglais())
+
+
+def bloc_volume_qualite(cle: tuple, arch: str) -> None:
+    """Tableau « Volume ou qualite ? » sous les piliers."""
+    lu = lecture_volume_qualite(tuple(cle), arch)
+    if not lu:
+        return
+    with st.expander("Volume ou qualité ? Comment il obtient chaque pilier", icon=":material/balance:"):
+        c = lambda v: None if v is None else round(v)
+        d = pd.DataFrame([{"Pilier": FV.nom(p, tr, nom_pilier(p, arch)) if FV else tr(nom_pilier(p, arch)), "Lecture": x["titre"], "Volume": c(x["cv"]),
+                           "Qualité": c(x["cq"]), "Réussite": c(x["cr"]),
+                           "Qualité fiable ?": "–" if x["cq"] is None else "non" if not x["juge"] else "oui" if x["fiable"] else "en partie"}
+                          for p, x in lu.items()])
+        barre = lambda aide: st.column_config.ProgressColumn(min_value=0, max_value=100, format="%d", help=aide)
+        st.dataframe(d, hide_index=True, width="stretch", column_config={
+            "Lecture": st.column_config.TextColumn(width="large"),
+            "Volume": barre("Nombre d'actions par 90 minutes, en centile du poste."),
+            "Qualité": barre("Ce que rapporte une action (adversaires éliminés, xG par tir, ballons gardés), en centile du poste."),
+            "Réussite": barre("Part d'actions réussies, en centile du poste.")})
+        st.caption("Le score, lui, reste fondé sur le volume : ce tableau n'y change rien. Centiles bruts, non corrigés du niveau du "
+                   "championnat. « Fiable » : la qualité se répète d'une moitié de saison à l'autre chez les joueurs du poste.")
+
+
 def piliers_en_camembert(cle: tuple, arch: str, ctx, cle_w: str, centre=None, compact: bool = False) -> bool:
     pil = requete("""SELECT pilier, percentile, poids FROM fait_pilier
         WHERE playerId=? AND squadId=? AND iterationId=? AND position=? AND archetype=? ORDER BY poids DESC""", cle)
     if pil.empty:
         return False
     pil = ajuster_piliers(pil, tuple(cle))
+    extra = {p: LVQ.bloc_html(x) for p, x in lecture_volume_qualite(tuple(cle), arch).items()}   # 29/12/2026
+    for blocs in (_html_contexte_positionnement(ctx), _html_qualite_frappe(cle[0]), _html_contexte_recuperation(tuple(cle))):
+        for p, h in blocs.items():
+            extra[p] = extra.get(p, "") + h
     FV.camembert(f"{cle_w}_{_cle_texte(cle)}{'_en' if anglais() else ''}", pil, arch,
                  {p: tr(nom_pilier(p, arch)) for p in pil["pilier"]}, mesures_piliers(cle, arch), tr, centre=centre,
-                 compact=compact, extra={**_html_contexte_positionnement(ctx), **_html_qualite_frappe(cle[0]),
-                                         **_html_contexte_recuperation(tuple(cle))},
+                 compact=compact, extra=extra,
                  feux={} if ctx is None else {"positionnement": FEUX_DEFENSE.get(ctx["defense"], "")},
                  legende_feux=tr("🟢 🟠 🔴 Défense de l'équipe : clique sur positionnement défensif pour sa fiche."))
     return True
@@ -6566,6 +6617,7 @@ def _fiche_onglets(j, cle: tuple, arch: str, hist: pd.DataFrame) -> None:
             resume_en_clair(j, cle, arch, piliers)
             if not (choix_vue_piliers("fiche", True) and piliers_en_camembert(cle, arch, ctx_pos, "fiche", j.percentile)):
                 _fiche_piliers_barres(cle, arch, piliers, ctx_pos)
+            bloc_volume_qualite(cle, arch)
             section_profils(cle, j.minutes)
     if o2.open:
         with o2:
@@ -6878,6 +6930,7 @@ def carte_joueur(j, extra=None) -> None:
             _fiche_piliers_barres(cle, arch, piliers, ctx_pos)
         with g2:
             _fiche_contexte(j, arch)
+    bloc_volume_qualite(cle, arch)
 
     # 04/12/2026 (Alex) : fiche physique SkillCorner juste sous les piliers du score
     bloc_skillcorner(j)
