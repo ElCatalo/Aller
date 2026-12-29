@@ -6867,10 +6867,11 @@ def carte_joueur(j, extra=None) -> None:
            f"{-j.aj_age:+.1f}, c'est-à-dire sans son ajustement d'âge"
            if SANS_AGE and pd.notna(j.get("score_sans_age")) else ""))
     if pd.notna(_pe := j.get("part_entrees")) and _pe >= .15:      # 29/12/2026 (Alex) : entrees en jeu
-        st.caption(tr(f"Entrées en jeu : {_pe * 100:.0f} % de son temps de jeu en sortie de banc. Score corrigé de "
-                      f"{j.effet_entrees:+.1f} points, déjà compté : un remplaçant fait plus d'actions par 90 minutes."),
-                   help="Un joueur qui entre affronte des adversaires fatigués et des matchs ouverts. Une partie de ce bonus, mesuré "
-                        "sur les mêmes joueurs quand ils débutent, est retirée au prorata du temps joué en sortie de banc.")
+        st.caption(tr(f"Entrées en jeu : {_pe * 100:.0f} % de son temps de jeu en sortie de banc. Malus appliqué match par match, "
+                      f"environ {j.effet_entrees:+.1f} points de score, déjà comptés."),
+                   help="Un joueur qui entre affronte des adversaires fatigués et des matchs ouverts : il fait plus d'actions par 90 minutes "
+                        "sans être meilleur. Dans chaque match où il entre, ses chiffres sont réduits de 1 à 19 % selon le pilier, avant la "
+                        "moyenne. Les matchs où il débute ne changent pas.")
     if fiche_nouvelle():
         bloc_pourquoi(j)          # 26/12/2026 (Alex)
         st.write("")
